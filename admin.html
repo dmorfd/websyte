@@ -221,10 +221,10 @@
   .preview-tag{position:absolute;top:6px;left:10px;font-family:'JetBrains Mono',monospace;font-size:7.5px;letter-spacing:.14em;color:rgba(253,245,236,0.3);}
   @media (max-width:880px){ .sec-grid,.sec-grid.wide{grid-template-columns:1fr;} .sec-masonry{columns:1;} }
 
-  .input{width:100%;padding:8px 10px;border-radius:8px;background:rgba(255,255,255,0.04);border:1px solid var(--line-2);color:var(--ink);font-size:12.5px;}
+  .input{width:100%;min-width:0;padding:8px 10px;border-radius:8px;background:rgba(255,255,255,0.04);border:1px solid var(--line-2);color:var(--ink);font-size:12.5px;}
   .input:focus{border-color:var(--line-3);background:rgba(255,255,255,0.06);}
   .input:disabled{opacity:.5;cursor:not-allowed;}
-  .textarea{width:100%;padding:9px 11px;border-radius:8px;background:rgba(255,255,255,0.04);border:1px solid var(--line-2);color:var(--ink);font-size:12.5px;font-family:'Geist',sans-serif;resize:vertical;min-height:100px;line-height:1.55;}
+  .textarea{width:100%;min-width:0;padding:9px 11px;border-radius:8px;background:rgba(255,255,255,0.04);border:1px solid var(--line-2);color:var(--ink);font-size:12.5px;font-family:'Geist',sans-serif;resize:vertical;min-height:100px;line-height:1.55;}
   .field{display:flex;flex-direction:column;gap:8px;padding:14px 16px;border-radius:12px;border:1px solid rgba(255,255,255,0.07);background:var(--bg-card);position:relative;}
   .field-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;}
   .field-title{font-size:12px;font-weight:500;color:var(--ink);}
@@ -310,7 +310,39 @@
   /* Section page wrapper — sections sit directly on the page background
      (the design has no outer card around a section's content). */
   .sec-page{max-width:1080px;}
-  .sec-page-wide{max-width:1400px;}
+  .sec-page-wide{max-width:1560px;}
+  /* Gallery Editor: its three tabs (Look / Background / Player). */
+  .ed-tabs{display:flex;gap:8px;margin:0 0 14px;flex-wrap:wrap;}
+  .ed-tab{flex:1 1 160px;display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;
+    padding:10px 14px;border-radius:11px;border:1px solid var(--line-2);background:rgba(255,255,255,0.02);
+    color:var(--ink-2);cursor:pointer;transition:border-color .15s,background .15s,color .15s;}
+  .ed-tab:hover{border-color:var(--line-3);color:var(--ink);}
+  .ed-tab.on{border-color:color-mix(in srgb, var(--accent) 55%, transparent);
+    background:color-mix(in srgb, var(--accent) 10%, transparent);color:var(--ink);}
+  .ed-tab-t{font-size:13px;font-weight:600;}
+  .ed-tab-s{font-family:'JetBrains Mono',monospace;font-size:9.5px;letter-spacing:.08em;color:var(--ink-3);}
+  /* Gallery Editor: one card per track, with its cover. */
+  .trk{border:1px solid var(--line);border-radius:11px;padding:10px;margin-bottom:10px;
+    background:rgba(255,255,255,0.015);}
+  .trk-empty{opacity:.72;}
+  .trk-head{display:flex;align-items:baseline;gap:8px;margin-bottom:8px;}
+  .trk-n{font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--accent);}
+  .trk-state{font-size:11px;color:rgba(253,245,236,0.5);overflow:hidden;
+    text-overflow:ellipsis;white-space:nowrap;}
+  .trk-body{display:grid;grid-template-columns:56px minmax(0,1fr);gap:10px;align-items:start;}
+  .trk-art{width:56px;height:56px;border-radius:6px;overflow:hidden;flex:none;
+    background:rgba(255,255,255,0.05);display:flex;align-items:center;justify-content:center;}
+  .trk-art img{width:100%;height:100%;object-fit:cover;display:block;}
+  .trk-art-none{font-family:'JetBrains Mono',monospace;font-size:8px;line-height:1.3;
+    letter-spacing:.08em;color:rgba(253,245,236,0.25);text-align:center;}
+  /* A link that was given and did not load. Louder than "no cover", because
+     one is a choice and the other is a mistake worth seeing. */
+  .trk-art-bad{font-family:'JetBrains Mono',monospace;font-size:8px;line-height:1.3;
+    letter-spacing:.08em;color:#ffb4a2;text-align:center;}
+  .trk-art.is-bad{background:rgba(255,118,96,0.12);box-shadow:inset 0 0 0 1px rgba(255,118,96,0.3);}
+  .trk-fields{display:flex;flex-direction:column;gap:7px;min-width:0;}
+  .trk-pair{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;}
+  @media (min-width:520px){ .trk-pair{grid-template-columns:minmax(0,1fr) minmax(0,1fr);} }
   /* ── Compact + grouped layout (legacy scope, still used by a few blocks) ── */
   .compact-editor{padding:20px 22px;}
   .compact-editor .field{padding:9px 12px;gap:5px;border-radius:10px;}
@@ -2599,11 +2631,12 @@ async function apiGallery(body) {
 // current) for each that differs; "0 things to publish" when none do.
 async function publishChanged(items, save, showStatus) {
   const changed = items.filter(([, cur, was]) => JSON.stringify(cur) !== JSON.stringify(was));
-  if (!changed.length) { showStatus("0 things to publish"); return; }
+  if (!changed.length) { showStatus("0 things to publish"); return 0; }
   try {
     for (const [type, cur] of changed) await save(type, cur);
     showStatus(changed.length === 1 ? "published ✓" : "published " + changed.length + " things ✓");
-  } catch (e) { showStatus(e.message || "publish failed", "err"); }
+    return changed.length;
+  } catch (e) { showStatus(e.message || "publish failed", "err"); return -1; }
 }
 
 // The whole config at its defaults (handover §4.9). The server sends it
@@ -2613,7 +2646,7 @@ const GAL_DEFAULT_CONFIG = {
   title: { text: "", fontUrl: "", fontName: "", c1: "#d7263d", c2: "#e3b04b", angle: 135, blur: 0, size: 100 },
   description: "", descBlur: 0, descColor: "",
   imageFont: { url: "", name: "" },
-  density: "comfortable", tileGlass: true, likes: true, overlay: "none",
+  density: "comfortable", tileGlass: true, tileOpacity: 55, likes: true, overlay: "none",
   bg: { c1: "#1a0f12", c2: "#0b090a" },
   tileGlow: "",
   music: { enabled: false, showCover: true, coverUrl: "", volume: 60, c1: "", c2: "", accentFrom: "", accentTo: "", fontUrl: "", fontName: "", titleColor: "", tint: "", glass: 20, tintStrength: 82, tracks: [] },
@@ -2631,6 +2664,60 @@ function galWithDefaults(def, v) {
     return out;
   }
   return v === undefined || (typeof def !== "object" && def !== null && typeof v !== typeof def) ? def : v;
+}
+
+// ── THE SPELLINGS OF ONE NON-ASCII URL ──
+// The same ladder gallery.html walks for a track's artwork, and for the same
+// reason: a filename made of non-ASCII characters has two legal byte
+// spellings — ガ composed is one codepoint, ガ decomposed is カ plus a
+// combining mark — and an object store looks its keys up by bytes. macOS and
+// iOS write filenames decomposed; a URL typed or pasted anywhere else comes
+// out composed, so artwork uploaded from a Mac can sit at a key the pasted
+// URL never asks for. An ASCII name has one spelling and so gets a one-rung
+// ladder, which costs nothing.
+//
+// It is duplicated rather than shared because gallery.html is a single file
+// that a second, separately-deployed site takes wholesale; there is no module
+// the two of them can both import. Keep the two in step.
+function urlSpellings(src) {
+  const out = [src];
+  try {
+    const url = new URL(src, location.href);
+    const dec = decodeURIComponent(url.pathname);
+    ["NFC", "NFD"].forEach((form) => {
+      const alt = dec.normalize(form);
+      if (alt === dec) return;
+      const u2 = new URL(url.href);
+      u2.pathname = alt;
+      if (out.indexOf(u2.href) === -1) out.push(u2.href);
+    });
+  } catch (e) { /* nothing re-spellable; the original is the only try */ }
+  return out;
+}
+
+// The editor's 56px preview of a track's cover. It walks the same ladder the
+// page does, so the panel and the page agree about whether a link works — and
+// when none of the spellings load it SAYS SO rather than hiding the image,
+// which is how a wrong link used to look exactly like no link at all.
+function TrackArt({ src }) {
+  const forms = React.useMemo(() => (src ? urlSpellings(src) : []), [src]);
+  const [at, setAt] = React.useState(0);
+  const [bad, setBad] = React.useState(false);
+  React.useEffect(() => { setAt(0); setBad(false); }, [src]);
+  if (!src) return <div className="trk-art"><span className="trk-art-none">no<br />cover</span></div>;
+  if (bad) {
+    return (
+      <div className="trk-art is-bad" title="None of this URL's spellings loaded — check the link.">
+        <span className="trk-art-bad">link<br />failed</span>
+      </div>
+    );
+  }
+  return (
+    <div className="trk-art">
+      <img src={forms[at]} alt="" loading="lazy"
+        onError={() => { if (at + 1 < forms.length) setAt(at + 1); else setBad(true); }} />
+    </div>
+  );
 }
 
 const GAL_THEMES = [
@@ -2666,16 +2753,50 @@ function GalPair({ label, hint, c1, c2, onC1, onC2, locked }) {
   );
 }
 
+/* ═══════════════ GALLERY EDITOR ═══════════════ */
+// How the public gallery LOOKS — its own section, and its own blob, so the
+// catalogue next door can take a photo from Discord mid-edit without this
+// colliding with it. Nothing here touches which photos are published.
+// The three rooms this page is divided into. Everything that was on one long
+// wall of cards is still here; it is grouped by what it does rather than laid
+// out in the order it happened to be written in.
+const GAL_ED_TABS = [
+  { id: "look",   label: "Look",       sub: "type, colour, layout" },
+  { id: "scene",  label: "Background", sub: "the page behind it, and the door" },
+  { id: "player", label: "Player",     sub: "the sound bar" },
+];
+
 function GalleryEditor() {
   const [cfg, setCfg] = useState(null);
   const [base, setBase] = useState(null);       // ...as the server has it
   const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState("look");
   const [status, showStatus] = useSaveStatus();
+  // The catalogue, for the per-photograph title colours. The same `list` call
+  // already carries it, so this costs nothing extra — and it is held apart
+  // from `cfg` because it is saved through a different endpoint and must not
+  // be swept up by this page's Publish.
+  const [shots, setShots] = useState([]);
+  const [shotSections, setShotSections] = useState([]);
+  const [shotMe, setShotMe] = useState(null);
+  // Per-photograph title colours that have been SAVED in the card but not yet
+  // published, keyed by image id. They go out with Publish changes, through
+  // their own endpoint — one call per edited photograph, which touches two
+  // fields on one image and so still cannot collide with the Gallery page
+  // saving the whole catalogue.
+  const [titleEdits, setTitleEdits] = useState({});
 
   const load = useCallback(async () => {
     try {
       const r = await apiGallery({ action: "list" });
       if (r.config) { const c = galWithDefaults(GAL_DEFAULT_CONFIG, r.config); setCfg(c); setBase(JSON.parse(JSON.stringify(c))); }
+      const g = r.gallery || {};
+      setShots(Array.isArray(g.images) ? g.images : []);
+      setShotSections(Array.isArray(g.sections) ? g.sections : []);
+      setShotMe(r.me || null);
+      // Reset means reset: a saved-but-unpublished title colour is a change
+      // like any other on this screen, and the button says it discards them.
+      setTitleEdits({});
     } catch (e) { showStatus(e.message, "err"); }
   }, [showStatus]);
   useEffect(() => { load(); }, [load]);
@@ -2683,17 +2804,38 @@ function GalleryEditor() {
   const publish = async () => {
     if (!cfg) return;
     setBusy(true);
-    await publishChanged(
-      [["gallery-config", cfg, base]],
+    // The per-photograph title colours ride along, each through its own
+    // endpoint. They are their own jobs rather than fields on the config so
+    // publishChanged still reports an honest count — "published 3 changes"
+    // when two of them are photographs and one is the page.
+    const titleJobs = Object.entries(titleEdits).map(([id, v]) => [
+      "image-title-style:" + id,
+      { id, titleC1: v.titleC1 || "", titleC2: v.titleC2 || "", titleAngle: v.titleAngle },
+      // No baseline to compare against: it is only in this map because Save
+      // put it there, which already means it differs from the server.
+      null,
+    ]);
+    const done = await publishChanged(
+      [["gallery-config", cfg, base]].concat(titleJobs),
       async (type, payload) => {
+        if (type.indexOf("image-title-style:") === 0) {
+          await apiGallery({ action: "image-title-style", ...payload });
+          return;
+        }
         const r = await apiGallery({ action: "save-config", config: payload });
         // Take the server's normalised copy back, so a value it clamped or
         // rejected shows up here instead of sitting in the form looking saved.
         if (r.config) { const c = galWithDefaults(GAL_DEFAULT_CONFIG, r.config); setCfg(c); setBase(JSON.parse(JSON.stringify(c))); }
-        else setBase(JSON.parse(JSON.stringify(payload)));
       },
       showStatus,
     );
+    // Cleared only on a clean run. publishChanged answers -1 when something
+    // threw, and dropping the staged edits then would lose work that never
+    // reached the server.
+    if (done >= 0) {
+      setShots((xs) => xs.map((x) => (titleEdits[x.id] ? Object.assign({}, x, titleEdits[x.id]) : x)));
+      setTitleEdits({});
+    }
     setBusy(false);
   };
 
@@ -2717,6 +2859,10 @@ function GalleryEditor() {
   // What the PLAYER will actually wear. Its own pair when one is set, and the
   // title accent it follows when not — the same fallback the page makes, so a
   // swatch here never shows a colour the player is not going to use.
+  // Greyed and inert while the player is switched off. Shared by the four
+  // player cards, which is why it is a value rather than four copies of the
+  // same inline object.
+  const musicOff = { opacity: cfg.music.enabled ? 1 : 0.45, pointerEvents: cfg.music.enabled ? "auto" : "none" };
   const playerC1 = cfg.music.c1 || cfg.accents.title.c1;
   const playerC2 = cfg.music.c2 || cfg.accents.title.c2;
   // The song title is a flat colour now, and blank follows the player's first
@@ -2795,7 +2941,27 @@ function GalleryEditor() {
           — Description is four lines, Sound player is four tracks — and a grid
           row is as tall as its tallest cell, so a third of the page was gaps.
           Columns pack them instead. One column on a phone, as before. */}
+      {/* ── THREE ROOMS, NOT EIGHT PANELS ──
+          Every control that was here is still here. What changed is that they
+          are no longer all on screen at once: eight cards of equal weight,
+          none of them related to the one beside it, is a wall to be searched
+          rather than a page to be read. They group naturally into what the
+          page looks like, what is behind it, and the player — so that is what
+          the tabs are. Publishing is unchanged and still sends the whole
+          configuration, so nothing depends on which tab happens to be open. */}
+      <div className="ed-tabs" role="tablist">
+        {GAL_ED_TABS.map((t) => (
+          <button key={t.id} type="button" role="tab" aria-selected={tab === t.id}
+            className={"ed-tab" + (tab === t.id ? " on" : "")}
+            onClick={() => setTab(t.id)}>
+            <span className="ed-tab-t">{t.label}</span>
+            <span className="ed-tab-s">{t.sub}</span>
+          </button>
+        ))}
+      </div>
+
       <div className="sec-masonry">
+        {tab === "look" && (<>
         {/* ── THEME ── */}
         <div className="glass">
           <div className="grp-head"><span className="grp-title">Theme</span></div>
@@ -2904,6 +3070,23 @@ function GalleryEditor() {
             onChange={(e) => up({ description: e.target.value })} />
           <div className="field-sub" style={{ marginTop: 6 }}>{cfg.description.length}/400</div>
           <div className="ctl-stack" style={{ marginTop: 12 }}>
+            {/* ── LINKS ──
+                Off by default, so a description containing a stray bracket
+                keeps reading as the brackets it was typed as. */}
+            <div className="ctl-row">
+              <span>Allow links <span className="field-sub">[words](https://…)</span></span>
+              <div className={"switch " + (cfg.descLinks ? "on" : "")} role="switch" aria-checked={!!cfg.descLinks}
+                onClick={() => up({ descLinks: !cfg.descLinks })}><div className="knob" /></div>
+            </div>
+            <div className="field-sub" style={{ marginTop: -4 }}>
+              {cfg.descLinks
+                ? <>Write <code style={{ fontFamily: "'JetBrains Mono', monospace" }}>[the words](https://example.com)</code> and
+                  the words become a link. That is the only thing recognised — not bare URLs, not HTML — and
+                  anything that is not an <code style={{ fontFamily: "'JetBrains Mono', monospace" }}>http</code> or
+                  {" "}<code style={{ fontFamily: "'JetBrains Mono', monospace" }}>https</code> address stays on the page
+                  as the characters you typed. Links open in a new tab.</>
+                : <>Off: the description is shown exactly as typed, brackets and all.</>}
+            </div>
             <div>
               <div className="lbl">
                 Text colour
@@ -2955,6 +3138,64 @@ function GalleryEditor() {
           </div>
         </div>
 
+        {/* ── THE LOADING SCREEN ──
+            ONE colour for the Japanese characters and the progress bar. They
+            are one piece of furniture and nobody has ever wanted them apart,
+            so there is one control rather than two that can disagree. */}
+        <div className="glass">
+          <div className="grp-head">
+            <span className="grp-title">Loading screen</span>
+            <span className="field-sub">写真館 and the bar</span>
+          </div>
+          <div className="ctl-stack">
+            <div>
+              <div className="lbl">
+                Colour
+                <span className="field-sub"> {cfg.loaderColor ? "its own"
+                  : locked ? "follows the title accent, which the preset sets"
+                  : "follows the title accent"}</span>
+              </div>
+              <div className="color-row" style={{ opacity: locked ? 0.45 : 1, pointerEvents: locked ? "none" : "auto" }}>
+                <input type="color" className="swatch" value={cfg.loaderColor || previewC1}
+                  onChange={(e) => up({ loaderColor: e.target.value })} />
+                <input className="input" value={cfg.loaderColor} maxLength={7} placeholder="follows the accent"
+                  onChange={(e) => up({ loaderColor: e.target.value })} />
+                {cfg.loaderColor
+                  ? <button className="btn btn-tiny" onClick={() => up({ loaderColor: "" })}>clear</button>
+                  : null}
+              </div>
+            </div>
+
+            {/* The loading screen as it is actually drawn: characters, name,
+                rule, bar. The bar is the colour being set, which is the one
+                thing that cannot be judged from a swatch alone. */}
+            <div className="preview-box" style={{ padding: "22px 18px" }}>
+              <div className="preview-tag">Live preview</div>
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10, marginTop: 10 }}>
+                <span style={{ fontFamily: "'Noto Serif JP', serif", fontWeight: 600, fontSize: 15,
+                  letterSpacing: ".3em", color: cfg.loaderColor || previewC1 }}>写真館</span>
+                <span style={{ fontSize: 22, fontWeight: 900, lineHeight: 1, color: "#fff" }}>
+                  {cfg.title.text || "Gallery"}
+                </span>
+                <div style={{ width: "100%", height: 2, borderRadius: 2, background: "rgba(255,255,255,0.08)", marginTop: 6, overflow: "hidden" }}>
+                  <div style={{ width: "62%", height: "100%", background: cfg.loaderColor || previewC1 }} />
+                </div>
+                <div style={{ width: "100%", display: "flex", justifyContent: "space-between",
+                  fontFamily: "'JetBrains Mono', monospace", fontSize: 9, letterSpacing: ".14em",
+                  color: "rgba(253,245,236,0.38)" }}>
+                  <span>LOADING 06 / 10</span><span>62%</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="field-sub">
+              This is the gallery's own setting, so it is <strong>shared</strong> — like every colour on this
+              screen, changing it changes both sites' loading screens. Blank follows the title accent, which
+              is what both the characters and the bar wore before this existed.
+            </div>
+          </div>
+        </div>
+
         {/* ── LAYOUT ── */}
         <div className="glass">
           <div className="grp-head"><span className="grp-title">Layout</span></div>
@@ -2999,6 +3240,34 @@ function GalleryEditor() {
               <div className={"switch " + (cfg.tileGlass ? "on" : "")} role="switch" aria-checked={cfg.tileGlass}
                 onClick={() => up({ tileGlass: !cfg.tileGlass })}><div className="knob" /></div>
             </div>
+            {/* HOW TRANSPARENT that strip is. It was fixed at 55%, which is
+                where this starts, so a gallery nobody has touched looks
+                exactly as it did.
+
+                It is also the answer to the panel looking different from one
+                browser to the next: the pane is a translucent fill plus a
+                backdrop blur, and only the fill is supported everywhere.
+                Where the blur is missing the page tops the fill up to match,
+                so this number means the same thing in every browser. */}
+            <div style={{ opacity: cfg.tileGlass ? 1 : 0.45, pointerEvents: cfg.tileGlass ? "auto" : "none" }}>
+              <div className="sld-head">
+                <span>Panel opacity</span>
+                {/* A config saved before this field existed arrives without
+                    it, and `undefined%` on a slider with no thumb is a worse
+                    bug than the one this fixes. 55 is the server's default
+                    and the number the panel was fixed at. */}
+                <span className="sld-val">{typeof cfg.tileOpacity === "number" ? cfg.tileOpacity : 55}%</span>
+              </div>
+              <input className="slider" type="range" min="0" max="100" step="5"
+                value={typeof cfg.tileOpacity === "number" ? cfg.tileOpacity : 55}
+                onChange={(e) => up({ tileOpacity: +e.target.value })} />
+              <div className="field-sub">
+                How much of the page shows through the strip under each photo, and through the
+                panel beside an opened one. 0 is the blur and the border alone; 100 is solid.
+                Matched across browsers — where a browser cannot blur what is behind it, the
+                page fills in the difference instead of looking twice as transparent.
+              </div>
+            </div>
             <div className="ctl-row">
               <span>Likes <span className="field-sub">visitors can like an opened photo</span></span>
               <div className={"switch " + (cfg.likes ? "on" : "")} role="switch" aria-checked={cfg.likes}
@@ -3014,6 +3283,9 @@ function GalleryEditor() {
           </div>
         </div>
 
+        </>)}
+
+        {tab === "scene" && (<>
         {/* ── BACKGROUND ── */}
         <div className="glass">
           <div className="grp-head"><span className="grp-title">Background</span></div>
@@ -3211,6 +3483,9 @@ function GalleryEditor() {
           </div>
         </div>
 
+        </>)}
+
+        {tab === "player" && (<>
         {/* ── MUSIC ── */}
         <div className="glass">
           <div className="grp-head" style={{ justifyContent: "space-between" }}>
@@ -3224,26 +3499,36 @@ function GalleryEditor() {
                 onClick={() => upIn("music", { enabled: !cfg.music.enabled })}><div className="knob" /></div>
             </div>
 
-            <div style={{ opacity: cfg.music.enabled ? 1 : 0.45, pointerEvents: cfg.music.enabled ? "auto" : "none" }}>
-              <div className="ctl-stack">
-                <div className="ctl-row">
-                  <span>Cover image</span>
-                  <div className={"switch " + (cfg.music.showCover ? "on" : "")} role="switch" aria-checked={cfg.music.showCover}
-                    onClick={() => upIn("music", { showCover: !cfg.music.showCover })}><div className="knob" /></div>
-                </div>
-                <div style={{ opacity: cfg.music.showCover ? 1 : 0.45 }}>
-                  <div className="lbl">Default cover <span className="field-sub">used by any track without its own</span></div>
-                  <input className="input" style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 11.5 }}
-                    value={cfg.music.coverUrl} maxLength={500} placeholder="https://…r2.dev/cover.jpg"
-                    onChange={(e) => upIn("music", { coverUrl: e.target.value })} />
-                </div>
-                <div>
-                  <div className="sld-head"><span>Volume</span><span className="sld-val">{cfg.music.volume}%</span></div>
-                  <input className="slider" type="range" min="0" max="100" step="5" value={cfg.music.volume}
-                    onChange={(e) => upIn("music", { volume: +e.target.value })} />
-                  <div className="field-sub">Where it starts, whether the visitor pressed play or the page did.</div>
-                </div>
+            {/* The shared cover and the switch over it are gone — each track
+                carries its own, in the Tracks card. A gallery that was using
+                the shared one had it copied into every track that had none,
+                so nothing lost its artwork on the way.
 
+                AND SO IS THE VOLUME SLIDER. It lives on the player itself
+                now, where the person listening can reach it; a slider here
+                could only ever set the one number every visitor arrives on,
+                and the player remembers each visitor's own level from the
+                first time they touch it. The stored number is still the
+                starting level, which is why the field is kept in the config
+                and in presets — there is simply no control for it here. */}
+            <div className="field-sub" style={{ opacity: cfg.music.enabled ? 1 : 0.45 }}>
+              Volume is on the player now — the gallery's visitors set their own, and it is
+              remembered in their browser. The colours, the glass, the song title's face and
+              the four tracks are in the cards beside this one.
+            </div>
+          </div>
+        </div>
+
+        {/* ── THE PLAYER'S COLOURS ──
+            Its own card. The Player tab used to be ONE card, and a single
+            card in a `columns:340px` masonry gets one column — which is why
+            everything was crammed down the left of an empty screen. Four
+            cards give the masonry something to lay out, so a desktop fills
+            its width and a phone, where the masonry is already one column,
+            is unchanged. */}
+        <div className="glass">
+          <div className="grp-head"><span className="grp-title">Colours &amp; glass</span></div>
+          <div className="ctl-stack" style={musicOff}>
                 {/* ── ITS OWN COLOURS ──
                     Blank follows the title accent pair, which is what the
                     player wore before this existed. Setting either end fills
@@ -3419,6 +3704,12 @@ function GalleryEditor() {
                   pressed pause.
                 </div>
 
+          </div>
+        </div>
+
+        <div className="glass">
+          <div className="grp-head"><span className="grp-title">Song title</span></div>
+          <div className="ctl-stack" style={musicOff}>
                 {/* ── THE SONG TITLE'S FACE ── */}
                 <div>
                   <div className="lbl">Song title font <span className="field-sub">a file you host</span></div>
@@ -3451,23 +3742,21 @@ function GalleryEditor() {
                     </div>
                   </div>
 
-                  {/* One preview for both: the face and the colour are the two
-                      things that decide what the song title looks like, and
-                      judging either without the other is guesswork. */}
-                  <div className="preview-box" style={{ textAlign: "left", marginTop: 10 }}>
-                    <div className="preview-tag">Live preview</div>
-                    <div style={{
-                      marginTop: 14, fontSize: 17, fontWeight: 800, lineHeight: 1.05,
-                      letterSpacing: "0.03em", textTransform: "uppercase",
-                      paddingBottom: "0.12em",
-                      fontFamily: cfg.music.fontName
-                        ? `'${cfg.music.fontName} Trk', 'Noto Serif JP', serif`
-                        : "'Noto Serif JP', serif",
-                      color: titleColour,
-                    }}>{(cfg.music.tracks[0] && cfg.music.tracks[0].title) || "First Glance"}</div>
-                  </div>
+                  {/* The live preview that was here is gone. It drew the
+                      first track's title in the chosen face and colour, which
+                      is a line of text the real player shows two cards below
+                      anyway — and it was the only preview in this editor that
+                      previewed something already on screen. */}
                 </div>
+          </div>
+        </div>
 
+        <div className="glass">
+          <div className="grp-head" style={{ justifyContent: "space-between" }}>
+            <span className="grp-title">Tracks</span>
+            <span className="field-sub">four, looping</span>
+          </div>
+          <div className="ctl-stack" style={musicOff}>
                 {/* Four fixed rows rather than add/remove: the strip is sized
                     for four, and a row left blank simply isn't a track.
                     The rows are kept BY INDEX, blanks and all. Compacting them
@@ -3489,36 +3778,49 @@ function GalleryEditor() {
                   };
                   const empty = !t.title && !t.artist && !t.url && !t.cover;
                   return (
-                    <div key={i} style={{ borderTop: i ? "1px solid var(--line-2)" : "none", paddingTop: i ? 10 : 0 }}>
-                      <div className="lbl">
-                        Track {i + 1}
-                        {empty ? <span className="field-sub"> empty</span>
-                          : !t.url ? <span className="field-sub"> no link yet — won't play</span> : null}
+                    /* ── ONE BLOCK PER TRACK ──
+                       Four rows of inputs stacked edge to edge down the left
+                       of the card read as one long form with nothing to say
+                       where a song begins. Each track is its own panel now,
+                       with its artwork beside the fields rather than a URL in
+                       a line of monospace: at 56px you can tell at a glance
+                       which cover belongs to which song, and whether it
+                       loads at all. */
+                    <div key={i} className={"trk" + (empty ? " trk-empty" : "")}>
+                      <div className="trk-head">
+                        <span className="trk-n">{String(i + 1).padStart(2, "0")}</span>
+                        <span className="trk-state">
+                          {empty ? "empty" : !t.url ? "no link yet — won't play" : (t.title || "untitled")}
+                        </span>
                       </div>
-                      <div className="ctl-stack">
-                        <div className="rep-row">
-                          <input className="input" value={t.title} maxLength={80} placeholder="Title"
-                            onChange={(e) => setTrack({ title: e.target.value })} />
-                          <input className="input" value={t.artist} maxLength={80} placeholder="Artist"
-                            onChange={(e) => setTrack({ artist: e.target.value })} />
+                      <div className="trk-body">
+                        <TrackArt src={(t.cover || "").trim()} />
+                        <div className="trk-fields">
+                          <div className="trk-pair">
+                            <div>
+                              <div className="lbl">Title</div>
+                              <input className="input" value={t.title} maxLength={80} placeholder="Song name"
+                                onChange={(e) => setTrack({ title: e.target.value })} />
+                            </div>
+                            <div>
+                              <div className="lbl">Artist</div>
+                              <input className="input" value={t.artist} maxLength={80} placeholder="optional"
+                                onChange={(e) => setTrack({ artist: e.target.value })} />
+                            </div>
+                          </div>
+                          <div>
+                            <div className="lbl">Audio URL</div>
+                            <input className="input" style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 11.5 }}
+                              value={t.url} maxLength={500} placeholder="https://…r2.dev/track.mp3"
+                              onChange={(e) => setTrack({ url: e.target.value })} />
+                          </div>
+                          <div>
+                            <div className="lbl">Cover URL <span className="field-sub">this song's own artwork</span></div>
+                            <input className="input" style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 11.5 }}
+                              value={t.cover} maxLength={500} placeholder="https://…r2.dev/cover-1.jpg"
+                              onChange={(e) => setTrack({ cover: e.target.value })} />
+                          </div>
                         </div>
-                        <input className="input" style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 11.5 }}
-                          value={t.url} maxLength={500} placeholder="https://…r2.dev/track.mp3"
-                          onChange={(e) => setTrack({ url: e.target.value })} />
-                        {/* The switch is the panel's own, not a checkbox —
-                            every other toggle here looks like this. Turning it
-                            off clears the URL rather than hiding a value that
-                            would silently come back on the next toggle. */}
-                        <div className="ctl-row" style={{ opacity: cfg.music.showCover ? 1 : 0.45 }}>
-                          <span>Its own cover <span className="field-sub">{t.cover ? "" : "uses the default"}</span></span>
-                          <div className={"switch " + (t.cover ? "on" : "")} role="switch" aria-checked={!!t.cover}
-                            onClick={() => setTrack({ cover: t.cover ? "" : (cfg.music.coverUrl || "https://") })}><div className="knob" /></div>
-                        </div>
-                        {t.cover ? (
-                          <input className="input" style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 11.5 }}
-                            value={t.cover} maxLength={500} placeholder="https://…r2.dev/cover-1.jpg"
-                            onChange={(e) => setTrack({ cover: e.target.value })} />
-                        ) : null}
                       </div>
                     </div>
                   );
@@ -3530,11 +3832,12 @@ function GalleryEditor() {
                   centred under the accent line below the gallery's name, counts which track it is
                   on in its top-right corner, and loops back to the first after the last.
                 </div>
-              </div>
-            </div>
           </div>
         </div>
 
+        </>)}
+
+        {tab === "look" && (<>
         {/* ── ACCENT GRADIENTS ── */}
         <div className="glass">
           <div className="grp-head"><span className="grp-title">Accent gradients</span></div>
@@ -3599,7 +3902,182 @@ function GalleryEditor() {
             </div>
           </div>
         </div>
+
+        {/* ── ONE PHOTOGRAPH'S TITLE ──
+            The cards above set colours for the whole page. This one sets them
+            for a single picture, which is why it carries its own Save: it
+            writes one image's two fields through its own endpoint rather than
+            riding on this page's Publish, so it cannot collide with the photo
+            list on the Gallery page saving the whole catalogue at the same
+            moment. Pressing Save here puts it on the public gallery.
+            Unpublished photographs are listed too — setting the colours
+            before a picture goes up is the obvious order to do it in. */}
+        <div className="glass">
+          <div className="grp-head" style={{ justifyContent: "space-between" }}>
+            <span className="grp-title">Photo titles</span>
+            <span className="field-sub">one picture at a time</span>
+          </div>
+          <GalTitleColours
+            images={shots} sections={shotSections} me={shotMe}
+            staged={titleEdits}
+            onStage={(id, patch) => setTitleEdits((m) => Object.assign({}, m, {
+              [id]: Object.assign({}, shots.find((x) => x.id === id), patch),
+            }))}
+          />
+        </div>
+        </>)}
       </div>
+    </div>
+  );
+}
+
+/* ── A PHOTOGRAPH'S TITLE COLOURS ──
+   Pick a picture, see its title the way the gallery draws it, set one or two
+   colours, save. Reset puts it back to the page's own text colour, which is
+   what every title wore before this existed.
+   One colour is a flat colour and two is a gradient — the same rule the page
+   itself follows, so the preview here is the page's own arithmetic rather
+   than an approximation of it. */
+function GalTitleColours({ images, sections, me, staged, onStage }) {
+  const [pick, setPick] = useState("");
+  const [c1, setC1] = useState("");
+  const [c2, setC2] = useState("");
+  const [angle, setAngle] = useState(90);
+
+  // `staged` is what has been Saved but not yet Published, keyed by image id.
+  // It takes precedence over what the server last sent, so a photo that has
+  // been edited and reopened shows the edit rather than the old value.
+  const live = (x) => (x && staged && staged[x.id]) ? staged[x.id] : x;
+  const img = images.find((x) => x.id === pick) || null;
+  const cur = live(img);
+
+  // Loading a photograph loads ITS colours, not the ones left in the boxes by
+  // the last one — "if you select an image that already has a gradient, it
+  // would appear" is the whole point of the picker.
+  const choose = (id) => {
+    const next = live(images.find((x) => x.id === id) || null);
+    setPick(id);
+    setC1((next && next.titleC1) || "");
+    setC2((next && next.titleC2) || "");
+    setAngle(typeof (next && next.titleAngle) === "number" ? next.titleAngle : 90);
+  };
+
+  const mine = (() => {
+    if (!img || !me) return true;
+    if (!img.ownerId) return me.scope === "full";
+    return img.ownerId === me.ownerId;
+  })();
+
+  const sectionOf = (id) => (sections.find((s) => s.id === id) || {}).name || "no section";
+  const titleOf = (x) => (x.title || "untitled") + " — " + sectionOf(x.sectionId)
+    + (x.published ? "" : " · hidden")
+    + ((staged && staged[x.id]) ? " · edited" : "");
+
+  // Exactly what applyTitleStyle in gallery.html does, angle included.
+  const previewStyle = (() => {
+    const ok = (c) => /^#[0-9a-fA-F]{6}$/.test(c || "");
+    const a = ok(c1) ? c1 : "", b = ok(c2) ? c2 : "";
+    if (!a && !b) return { color: "var(--ink)" };
+    if (!a || !b) return { color: a || b };
+    return {
+      backgroundImage: "linear-gradient(" + angle + "deg," + a + "," + b + ")",
+      WebkitBackgroundClip: "text", backgroundClip: "text",
+      WebkitTextFillColor: "transparent", color: "transparent",
+    };
+  })();
+
+  // SAVE STAGES, IT DOES NOT PUBLISH. The button hands the change up to the
+  // page, which sends it along with everything else when Publish changes is
+  // pressed — so one button at the top of the screen publishes the whole
+  // editor, which is what every other card here already does. It still goes
+  // out through its own endpoint when it goes; what changed is WHEN.
+  const stage = (nc1, nc2, nAngle) => {
+    if (!img || typeof onStage !== "function") return;
+    onStage(img.id, { titleC1: nc1, titleC2: nc2, titleAngle: nAngle });
+    setC1(nc1); setC2(nc2); setAngle(nAngle);
+  };
+
+  const dirty = !!(img && staged && staged[img.id]);
+  const edited = !!(img && (
+    (c1.trim() || "") !== ((cur && cur.titleC1) || "")
+    || (c2.trim() || "") !== ((cur && cur.titleC2) || "")
+    || angle !== (typeof (cur && cur.titleAngle) === "number" ? cur.titleAngle : 90)));
+
+  return (
+    <div className="ctl-stack">
+      <select className="input" value={pick} onChange={(e) => choose(e.target.value)}>
+        <option value="">— choose a photo —</option>
+        {images.map((x) => <option key={x.id} value={x.id}>{titleOf(x)}</option>)}
+      </select>
+
+      {!images.length && <div className="field-sub">No photos in the gallery yet.</div>}
+
+      {img && (<>
+        <div className="preview-box" style={{ textAlign: "left" }}>
+          <div className="preview-tag">Live preview</div>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 14 }}>
+            <img src={img.url} alt="" style={{ width: 64, height: 48, objectFit: "cover", borderRadius: 5 }} />
+            <span style={{ fontSize: 20, fontWeight: 600, lineHeight: 1.25, paddingBottom: "0.14em", ...previewStyle }}>
+              {img.title || "Untitled"}
+            </span>
+          </div>
+        </div>
+
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", opacity: mine ? 1 : 0.45, pointerEvents: mine ? "auto" : "none" }}>
+          <div className="color-row" style={{ flex: 1, minWidth: 140 }}>
+            <input type="color" className="swatch" value={/^#[0-9a-fA-F]{6}$/.test(c1) ? c1 : "#ffffff"}
+              onChange={(e) => setC1(e.target.value)} />
+            <input className="input" value={c1} maxLength={7} placeholder="plain"
+              onChange={(e) => setC1(e.target.value)} />
+          </div>
+          <div className="color-row" style={{ flex: 1, minWidth: 140 }}>
+            <input type="color" className="swatch" value={/^#[0-9a-fA-F]{6}$/.test(c2) ? c2 : "#ffffff"}
+              onChange={(e) => setC2(e.target.value)} />
+            <input className="input" value={c2} maxLength={7} placeholder="leave blank for a flat colour"
+              onChange={(e) => setC2(e.target.value)} />
+          </div>
+        </div>
+
+        {/* The angle only means anything with two colours to turn. Shown
+            greyed rather than removed, so it does not appear and disappear as
+            the second colour is typed. */}
+        <div style={{ opacity: (mine && c1.trim() && c2.trim()) ? 1 : 0.4,
+          pointerEvents: (mine && c1.trim() && c2.trim()) ? "auto" : "none" }}>
+          <div className="sld-head">
+            <span>Gradient angle</span>
+            <span className="sld-val">{angle}°</span>
+          </div>
+          <input className="slider" type="range" min="0" max="360" step="5" value={angle}
+            onChange={(e) => setAngle(+e.target.value)} />
+          <div className="field-sub">
+            CSS degrees: 90 runs left to right, 180 top to bottom, 0 bottom to top.
+          </div>
+        </div>
+
+        {mine ? (
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <button className="btn btn-tiny" disabled={!edited}
+              onClick={() => stage(c1.trim(), c2.trim(), angle)}>Save</button>
+            <button className="btn btn-tiny"
+              disabled={!((cur && (cur.titleC1 || cur.titleC2)) || c1 || c2)}
+              onClick={() => stage("", "", 90)}>Reset to plain</button>
+            <span className="field-sub">
+              {edited ? "unsaved" : dirty ? "saved — press Publish changes above to put it on the gallery" : "saved"}
+            </span>
+          </div>
+        ) : (
+          <div className="field-sub">
+            This photo is the other owner's. Its title is theirs to colour — the server refuses it either way,
+            so nothing set here would have stuck.
+          </div>
+        )}
+
+        <div className="field-sub">
+          Two colours is a gradient across the letters; one is a flat colour; none is the page's own text
+          colour, which is what every title wore before this existed. <strong>Save</strong> keeps the change
+          here; <strong>Publish changes</strong> at the top of this page is what puts it on the gallery.
+        </div>
+      </>)}
     </div>
   );
 }

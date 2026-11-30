@@ -274,9 +274,17 @@ runs the Discord bot. This site is a client of it.
   webhook over by itself the next time the panel opens.
 - **The bell** (top right of the panel) lists new comments on his photos, from
   the gallery's `comment-feed` (via `gallery-proxy`), with its own read cursor.
-- **Admin → Gallery Editor → Enter screen**: the door after the gallery's
-  loading screen (shared, like the rest of the editor). Its click is what lets
-  the sound player start on phones.
+- **Admin → Gallery Editor** has three tabs: **Look** (theme, title,
+  description, layout incl. the photo panel's opacity, accents, and **Photo
+  titles**: one or two title colours per photograph of his, staged by Save and
+  sent by Publish changes), **Background** (colours, overlay, video, and the
+  **Enter screen**, the door after the loading screen whose click lets the
+  sound player start on phones) and **Player** (the sound bar and its four
+  tracks, each with its own cover). Visitors set the player's volume
+  themselves on the page.
+- `/gallery` blocks right-click and the devtools keys for visitors. Open
+  `/gallery?owner=1` once on your own device to turn that off there (sticky;
+  `?owner=0` turns it back on).
 - **UI Editor → Sidebar** colours this site's navigation drawer (the ☰ on the home page and on `/gallery`) only (panel,
   accent, transparency; blank colours follow the site accent and background).
 - Setup on Netlify: `GALLERY_API`, `GALLERY_KEY` (Functions scope),

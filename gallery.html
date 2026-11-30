@@ -16,13 +16,23 @@
   <!-- The shared gallery lives on arandomperson.dev: its API and its photos. -->
   <link rel="preconnect" href="https://arandomperson.dev" crossorigin/>
   <link rel="preconnect" href="https://pub-3713ba218b584c05bc9be30b5f262c25.r2.dev"/>
-  <!-- Runs before the stylesheet so the colours this
-       device saw last time are already in place before anything is drawn. -->
+  <!-- Runs before the stylesheet so the owner flag is known on first paint, and
+       so the colours this device saw last time are already in place before
+       anything is drawn. -->
   <script>
     try {
       // This site's favicon (Admin → Settings), as cached by the main page.
       var __fav = localStorage.getItem('faviconCache');
       if (__fav && __fav !== '/favicon.png') document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]').forEach(function (l) { l.removeAttribute('type'); l.href = __fav; });
+
+      // ?owner=1 marks this device as the owner's (sticky; ?owner=0 undoes it):
+      // the page then skips its right-click / devtools-key deterrents.
+      var __qp = location.search.toLowerCase();
+      if (__qp.indexOf('owner') !== -1) {
+        if (/owner=(0|off|false)/.test(__qp)) localStorage.removeItem('arpOwner');
+        else localStorage.setItem('arpOwner', '1');
+      }
+      window.__arpOwner = localStorage.getItem('arpOwner') === '1';
 
       // Replay the last-seen theme as inline styles on <html>. Inline styles
       // outrank the stylesheet whatever the document order, so no ordering
@@ -89,6 +99,9 @@
       --g-accent1:#d7263d; --g-accent2:#e3b04b;
       --g-text:#f3ece4; --g-muted:#a89a90; --g-panel:30,20,23;
       --g-glass:.55;
+      /* The same fill, topped up for the case where there is no backdrop blur
+         behind it. The script recomputes both from the configured opacity. */
+      --g-glass-flat:.83;
       --g-tile-min:290px;
       --g-title-font:'Noto Serif JP',serif;
       --g-title-c1:#d7263d; --g-title-c2:#e3b04b; --g-title-angle:135deg;
@@ -97,6 +110,7 @@
          exists, which is the default a gallery has always had. */
       --g-title-blur:0px; --g-title-plate:0;
       --g-desc-blur:0px;  --g-desc-plate:0; --g-desc-color:var(--g-muted);
+      --g-loader:var(--g-accent1);
       --g-title-scale:1;
       /* The glow under a photo. Falls back to the first title accent, which is
          what it was before it became adjustable. */
@@ -203,7 +217,14 @@
       background:linear-gradient(180deg, rgba(11,9,10,.85), rgba(11,9,10,.55));
       backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
       border-bottom:1px solid rgba(255,255,255,.05);
-      font-family:'Share Tech Mono',monospace;font-size:13px;letter-spacing:.08em;color:var(--g-muted);white-space:nowrap;
+      /* 80px of left padding keeps the burger clear of the words, and
+         "arandomperson.dev / gallery" is 27 monospace characters that do not
+         wrap — which together ran 18px past the edge of a 320px phone and gave
+         the whole page a sideways scroll. clamp() takes the type down to 11px
+         at that width and leaves it at 13px from about 390px up, so every
+         phone bigger than the smallest looks exactly as it did. */
+      font-family:'Share Tech Mono',monospace;font-size:clamp(11px,3.4vw,13px);
+      letter-spacing:.08em;color:var(--g-muted);white-space:nowrap;
     }
     .g-top b{color:var(--g-accent1);font-weight:400;}
     .g-top i{color:rgba(255,255,255,.2);font-style:normal;}
@@ -389,7 +410,12 @@
       display:flex;align-items:center;gap:10px;
       font-size:9px;letter-spacing:.3em;text-transform:uppercase;color:var(--g-muted);
     }
-    .g-player-state{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    /* NOW PLAYING / PAUSED is white, not the muted grey the rest of this row
+       wears. It is the one word in the header that says what the player is
+       doing, and at 9px with .3em of tracking the muted colour was the
+       faintest thing on the bar. The rule and the count stay muted — they are
+       furniture. */
+    .g-player-state{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--g-text);}
     .g-player-hr{flex:1;min-width:12px;height:1px;
       background:linear-gradient(90deg, color-mix(in oklch, var(--gp-c1) 35%, transparent), transparent);}
     .g-player-count{flex:none;color:color-mix(in oklch, var(--g-muted) 70%, transparent);font-variant-numeric:tabular-nums;}
@@ -404,6 +430,19 @@
     .g-player-art{position:relative;width:46px;height:46px;flex:none;border-radius:3px;overflow:hidden;
       box-shadow:0 0 0 1px rgba(255,255,255,.08), 0 8px 22px -6px color-mix(in oklch, var(--gp-c1) 55%, transparent);}
     .g-player-art[hidden]{display:none;}
+    /* A COVER THAT WAS ASKED FOR AND NEVER ARRIVED KEEPS ITS PLACE.
+       `hidden` is for a track that asked for no artwork at all. A track that
+       asked for artwork and did not get it holds its 46px and wears a quiet
+       note instead — the row cannot change shape under a 404, which is what
+       "the artwork disappeared" looked like, and an empty slot is how the
+       owner finds out which link is wrong. */
+    .g-player-art[data-nocover]{box-shadow:0 0 0 1px rgba(255,255,255,.07);}
+    .g-player-art[data-nocover] .g-player-cover{visibility:hidden;}
+    .g-player-art[data-nocover]::after{
+      content:'\266A';position:absolute;inset:0;display:grid;place-items:center;
+      font-size:17px;line-height:1;color:color-mix(in oklch, var(--g-muted) 55%, transparent);
+      background:rgba(255,255,255,.03);pointer-events:none;
+    }
     /* The same three the other images carry. This trio, not the JS handler,
        is what stops a long press on a phone: iOS raises its save sheet off
        the touch callout, which never fires a contextmenu event to cancel. */
@@ -412,8 +451,18 @@
     .g-player-mid{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:3px;}
     .g-player-title{
       font-family:var(--gp-font, 'Noto Serif JP',serif);
-      font-weight:800;font-size:17px;letter-spacing:.03em;text-transform:uppercase;line-height:1.05;
-      overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+      font-weight:800;font-size:17px;letter-spacing:.03em;text-transform:uppercase;line-height:1.15;
+      /* ONE LINE, AND THE TYPE COMES DOWN TO MEET IT.
+         This was two wrapping lines for a while, so that a long name could be
+         read in full — but a second line changes the height of the row under
+         the artwork and the transport, and a title that is sometimes one line
+         and sometimes two is a player that changes shape as it plays. So: one
+         line always, and fitTitle() in the script below shrinks the type until
+         the name fits the room the middle column actually has. Nothing is
+         hard-coded to a breakpoint; it is measured.
+         The ellipsis is the floor's safety net, for a name so long that even
+         the smallest size will not take it. */
+      white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
       /* ONE COLOUR, not a gradient. It used to be a gradient clipped to the
          letters, like the gallery's own heading — but a heading is 116px of
          one word and a song title is 17px of eleven characters, and across
@@ -427,6 +476,11 @@
       padding-bottom:.12em;
     }
     .g-player-byline{display:flex;align-items:center;gap:8px;min-width:0;}
+    /* `hidden` is only display:none in the UA sheet, and the class rule above
+       — which sets display — beats it. paint() hides this wrapper for a track
+       with no artist; without this line the dash in front of the missing name
+       stayed on screen anyway. */
+    .g-player-byline[hidden]{display:none;}
     .g-player-dash{flex:none;width:7px;height:1px;background:var(--gp-c2);}
     /* White, not the page's muted brown. At 9.5px with .18em of tracking the
        muted colour was closer to absent than to quiet. */
@@ -528,6 +582,55 @@
                  0 0 12px color-mix(in oklch, var(--gp-c2) 70%, transparent);
     }
 
+    /* ── VOLUME ──
+       ITS OWN ROW, UNDER THE PLAYHEAD, the same shape the main site's player
+       uses: icon, a rail across the whole width, and the figure on the right.
+       It spent a version squeezed onto the end of the row above, which on a
+       phone made it a 40px rail beside a 24px button — a target you miss.
+       Full width is a target you cannot miss, and a thumb dragging along it
+       has the same travel as the position bar it sits under.
+
+       Built out of three divs, exactly like that position rail, rather than an
+       <input type="range">. A range input is a different widget in every
+       engine and takes a different pile of vendor pseudo-elements to tame —
+       which is the same complaint as the dropdown's transparency, a size down.
+       Divs look the same everywhere by construction, they inherit the player's
+       own colours with no extra rules, and they take a pointer drag on a
+       touchscreen, which is why the main site's row hides itself on a phone
+       and this one does not have to. */
+    .g-player-vol{display:flex;align-items:center;gap:9px;margin-top:9px;padding-top:9px;
+      border-top:1px solid rgba(255,255,255,.055);}
+    .g-player-mute{flex:none;}
+    .g-player-volbar{position:relative;flex:1 1 auto;min-width:0;height:16px;
+      display:flex;align-items:center;cursor:pointer;touch-action:none;}
+    /* The rail is 2px and a thumb is not. An invisible band takes the
+       reachable area to 28px tall at no visual cost, the same trick the
+       transport buttons use. */
+    .g-player-volbar::after{content:'';position:absolute;inset:-6px 0;}
+    .g-player-voltrack{position:absolute;left:0;right:0;height:2px;background:rgba(255,255,255,.09);}
+    .g-player-volfill{position:absolute;left:0;height:2px;width:60%;
+      background:linear-gradient(90deg, var(--gp-c1), var(--gp-c2));}
+    .g-player-volthumb{position:absolute;left:60%;width:9px;height:9px;margin-left:-4.5px;
+      border-radius:50%;background:#fff;pointer-events:none;
+      box-shadow:0 0 0 2.5px color-mix(in oklch, var(--gp-c1) 32%, transparent);}
+    .g-player-volbar:focus-visible{outline:1px solid color-mix(in oklch, var(--gp-c1) 60%, transparent);outline-offset:4px;}
+    .g-player-vol[data-muted] .g-player-volfill,
+    .g-player-vol[data-muted] .g-player-volthumb{opacity:.35;}
+    /* The figure on the right, lining up with the duration above it. */
+    .g-player-volpct{flex:none;min-width:34px;text-align:right;font-size:10.5px;
+      color:var(--g-muted);font-variant-numeric:tabular-nums;user-select:none;}
+    /* iOS hands media volume to the hardware buttons and ignores the property
+       — see the detection in the script. Where it cannot be set, the rail and
+       the figure are not shown at all rather than shown and ignored, and the
+       row says so instead; the mute button still works, because `muted` is
+       honoured everywhere. */
+    .g-player-volnote{display:none;flex:1;min-width:0;font-size:9.5px;letter-spacing:.14em;
+      text-transform:uppercase;color:color-mix(in oklch, var(--g-muted) 75%, transparent);
+      white-space:nowrap;overflow:hidden;text-overflow:ellipsis;user-select:none;}
+    .g-player-vol[data-noslider] .g-player-volbar,
+    .g-player-vol[data-noslider] .g-player-volpct{display:none;}
+    .g-player-vol[data-noslider] .g-player-volnote{display:block;}
+
     /* Nothing on the player animates by itself any more, so this is down to
        the transitions a press makes. */
     @media (prefers-reduced-motion: reduce){
@@ -556,6 +659,10 @@
       .g-player-play{top:4px;left:4px;width:28px;height:28px;}
       .g-player-foot{gap:9px;margin-top:9px;}
       .g-player-time{min-width:31px;font-size:10px;}
+      /* The volume row keeps its full width here — that is the whole point of
+         it being a row. Only the spacing comes in, like everything else. */
+      .g-player-vol{gap:7px;margin-top:8px;padding-top:8px;}
+      .g-player-volpct{min-width:31px;font-size:10px;}
       .g-pc{width:6px;height:6px;}
       .g-pc.tl,.g-pc.tr{top:5px;} .g-pc.bl,.g-pc.br{bottom:5px;}
       .g-pc.tl,.g-pc.bl{left:5px;} .g-pc.tr,.g-pc.br{right:5px;}
@@ -566,6 +673,13 @@
       background:linear-gradient(90deg, var(--acc-title-1), var(--acc-title-2) 60%, transparent);}
     .g-herofoot{display:flex;flex-wrap:wrap;gap:22px 48px;align-items:flex-end;justify-content:space-between;}
     .g-desc{position:relative;margin:0;max-width:520px;font-size:17px;line-height:1.65;color:var(--g-desc-color);text-wrap:pretty;}
+    /* A link in the description. The underline is offset and thin rather than
+       the browser's default, which sits on the descenders at this size. */
+    .g-desc-link{color:var(--g-accent1);text-decoration:underline;
+      text-decoration-thickness:1px;text-underline-offset:3px;
+      text-decoration-color:color-mix(in oklch, var(--g-accent1) 55%, transparent);
+      transition:color .2s, text-decoration-color .2s;}
+    .g-desc-link:hover{color:var(--g-accent2);text-decoration-color:var(--g-accent2);}
     /* The same plate, behind the description. A pseudo-element rather than a
        backdrop-filter on the <p> itself, so the blur can bleed past the text
        block instead of stopping on a hard rectangle at the edge of the line box. */
@@ -646,6 +760,40 @@
     /* The glass can be switched off entirely, which makes the strip beneath a
        photo a solid panel rather than a pane you can see the page through. */
     html[data-gglass="off"] .g-tile{backdrop-filter:none;-webkit-backdrop-filter:none;background:rgb(var(--g-panel));}
+    /* ── THE SAME PANE WHEREVER IT IS DRAWN ──
+       A translucent fill and a backdrop blur are halves of one look, and only
+       the fill is supported everywhere. Without the blur the same alpha reads
+       much more see-through, which is why the panel looked different from one
+       browser to the next. Where there is no blur to be had, the fill is the
+       topped-up figure instead — computed beside --g-glass in the script, so
+       the two cannot drift. The browser decides which branch applies by
+       answering a question about itself, which is the only way to get this
+       right without sniffing a user agent. */
+    @supports not ((backdrop-filter: blur(4px)) or (-webkit-backdrop-filter: blur(4px))) {
+      .g-tile, .lb-side, .lb-arrow{background:rgba(var(--g-panel), var(--g-glass-flat));}
+    }
+    /* Lite mode turns every backdrop-filter on the page off to keep the frame
+       rate up, so the panes in it are in the no-blur case too — and this rule
+       has to come after the one above, which the browser may also have
+       matched. */
+    html[data-gperf="lite"] .lb-side,
+    html[data-gperf="lite"] .lb-arrow{background:rgba(var(--g-panel), var(--g-glass-flat));}
+    /* ── WHEN THIS MACHINE IS NOT KEEPING UP ──
+       Every pane of glass on this page is a backdrop-filter, and a backdrop
+       filter means the browser keeps a live blurred copy of everything behind
+       that element. With a video playing back there, that copy is rebuilt
+       every frame — once per tile, plus the heading, the description, the
+       player and the drawer. It is the single most expensive thing here by a
+       wide margin, and the first thing to go when the frame rate says so.
+       See initGalleryPerf at the foot of the script. */
+    html[data-gperf="lite"] *{backdrop-filter:none !important;-webkit-backdrop-filter:none !important;}
+    /* It used to go fully solid here. The topped-up fill instead: the blur is
+       what costs the frame rate, not the alpha, and this way the owner's own
+       opacity is still honoured when the page drops into lite mode rather
+       than being overruled by it. At the default it is 83%, which is close to
+       the solid panel this replaces. */
+    html[data-gperf="lite"] .g-tile{background:rgba(var(--g-panel), var(--g-glass-flat));}
+    html[data-gperf="lite"] .g-fx{display:none !important;}
     .g-tile:hover,.g-tile:focus-visible{
       transform:translateY(-6px);outline:none;
       border-color:color-mix(in oklch, var(--g-tile-glow) 55%, transparent);
@@ -668,7 +816,16 @@
        the page's sans, the expanded heading stays on the serif it was
        designed in. That is why these use var() with a fallback rather than a
        variable that always holds something. */
-    .g-cap-title{font-family:var(--g-img-font, inherit);font-size:15px;font-weight:600;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    /* THE DESCENDERS NEED ROOM. overflow:hidden crops anything hanging below
+       the line box, and once a title is painted as a gradient clipped to the
+       letters there is a second reason: the background only covers the
+       padding box, so a tail reaching past it has nothing behind it and is
+       simply not drawn. The padding is cancelled by the margin, so a title
+       with no descender in it sits exactly where it always did. Both halves
+       together, or a `g` is flat across the bottom. */
+    .g-cap-title{font-family:var(--g-img-font, inherit);font-size:15px;font-weight:600;line-height:1.35;
+      white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+      padding-bottom:.16em;margin-bottom:-.16em;}
     .g-cap-meta{display:flex;align-items:center;justify-content:space-between;gap:12px;font-family:'Share Tech Mono',monospace;font-size:12px;color:var(--g-muted);}
     /* WHO TOOK IT. Deliberately its own element and NOT inside .g-cap-meta:
        a test reads the tile's date as that row's first span, so a credit put in
@@ -678,23 +835,28 @@
     .g-cap-by{display:flex;align-items:center;gap:7px;min-width:0;}
     .g-cap-by img{width:18px;height:18px;border-radius:50%;flex:0 0 18px;object-fit:cover;}
     /* A PHOTOGRAPHER'S NAME IS A DISCORD NAME.
-       Same face, same weight and the same clipped-gradient treatment as the
-       Discord card on the main site, so the two pages credit the same people
-       the same way. The colours here are the FALLBACK — the gallery's comment
-       accent, which is what these lines have always worn. When Discord has a
-       display-name style for that person, the JS paints their real colours
-       over the top; see applyNameStyle. */
+       Same face and weight as the Discord card on the main site, so the two
+       pages credit the same people the same way. Their real Discord colours
+       are painted over this by applyNameStyle when Discord has a display-name
+       style for them.
+
+       PLAIN --g-text WHEN THEY HAVE NONE, and not a gradient. These lines
+       used to fall back to the comment accent, which was decoration chosen
+       without asking whether a name would still be readable in it — and that
+       pair is set by the owner, in a completely different part of the editor,
+       with nothing to connect the two. Set the comment accent dark and a
+       photographer with no Discord style had their credit painted in near
+       black on a near black page, which is exactly how it was reported: "his
+       username is just black". A credit is somebody's name. It follows the
+       page's own text colour, which is the one colour the theme guarantees is
+       readable against its own background. */
     .g-cap-by span{font-family:'DM Sans',sans-serif;font-weight:600;font-size:11.5px;letter-spacing:.005em;
       overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-      background-image:linear-gradient(90deg,var(--acc-cmt-1),var(--acc-cmt-2));
-      background-size:200% auto;
-      -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent;}
+      color:var(--g-text);}
     /* The expanded view has room for a face and a full name. */
     .lb-by{display:flex;align-items:center;gap:9px;margin-top:2px;}
     .lb-by-name{font-family:'DM Sans',sans-serif;font-size:13px;font-weight:600;letter-spacing:.005em;
-      background-image:linear-gradient(90deg,var(--acc-cmt-1),var(--acc-cmt-2));
-      background-size:200% auto;
-      -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent;}
+      color:var(--g-text);}
     /* The sweep Discord gives an iridescent name. Identical to the main
        site's dnShimmer, deliberately — one name, two pages, one animation. */
     @keyframes gNameShimmer{0%{background-position:0% center;}100%{background-position:-200% center;}}
@@ -725,7 +887,7 @@
       /* Deliberately NOT var(--g-bg2). The gallery's own background is a dark
          colour rather than black, and full-screen behind nothing else it reads
          as a grey wash. The loading screen is its own moment and is black. */
-      position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;
+      position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;
       background:#000;
       transition:opacity .85s cubic-bezier(.4,0,.2,1), visibility 0s linear .85s;
     }
@@ -735,7 +897,11 @@
     .g-loader.done .g-loader-in{transform:translateY(-12px);opacity:0;transition:transform .85s cubic-bezier(.4,0,.2,1), opacity .5s ease;}
     .g-loader-in{transition:transform .85s cubic-bezier(.4,0,.2,1), opacity .5s ease;}
     .g-loader-in{display:flex;flex-direction:column;align-items:center;gap:14px;width:min(280px,80vw);}
-    .g-loader-jp{font-family:'Noto Serif JP',serif;font-weight:600;font-size:20px;letter-spacing:.3em;color:var(--g-accent1);}
+    /* The Japanese characters and the progress bar wear ONE colour, set
+       together — they are one piece of furniture, and nobody has ever wanted
+       them apart. Blank follows the first title accent, which is what both of
+       them were before this was adjustable. */
+    .g-loader-jp{font-family:'Noto Serif JP',serif;font-weight:600;font-size:20px;letter-spacing:.3em;color:var(--g-loader);}
     /* The same face and the same tracking as .g-title, deliberately: the
        loading screen is the first sight of the gallery's name, and a different
        typeface there makes the reveal read as two different pages. The face
@@ -743,7 +909,7 @@
        before the first paint rather than swapping in a second later. */
     .g-loader-t{font-family:var(--g-title-font);font-weight:900;font-size:36px;line-height:1;letter-spacing:-.02em;color:var(--g-text);text-align:center;}
     .g-loader-track{width:100%;height:2px;margin-top:16px;background:rgba(255,255,255,.08);border-radius:2px;overflow:hidden;}
-    .g-loader-fill{height:100%;width:0%;background:var(--g-accent1);transition:width .25s cubic-bezier(.4,0,.2,1);}
+    .g-loader-fill{height:100%;width:0%;background:var(--g-loader);transition:width .25s cubic-bezier(.4,0,.2,1);}
     .g-loader-nums{width:100%;display:flex;justify-content:space-between;font-family:'Share Tech Mono',monospace;font-size:12px;letter-spacing:.14em;color:var(--g-muted);text-transform:uppercase;}
 
     /* ── THE DOOR ──
@@ -930,6 +1096,11 @@
     /* ══════════ EXPANDED VIEW ══════════ */
     .lb-scrim{position:fixed;inset:0;z-index:400;display:none;background:rgba(6,4,5,.86);
       backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);overflow-y:auto;}
+    /* Full screen is up and covering this entirely. Nothing of this layer is
+       on screen, so the browser is keeping a live blurred copy of the page for
+       something nobody can see — and on a phone it is keeping it alongside a
+       photograph at full resolution. See the long note on .lb-full. */
+    .lb-scrim.under{backdrop-filter:none;-webkit-backdrop-filter:none;}
     .lb-scrim.open{display:block;animation:gFade .3s ease both;}
     .lb{display:flex;flex-wrap:wrap;min-height:100%;animation:lbIn .45s cubic-bezier(.2,.8,.2,1) both;}
     .lb-stage{position:relative;flex:999 1 560px;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;
@@ -963,22 +1134,73 @@
        Its own layer above the expanded view rather than a class on the frame:
        the frame is inside a scrolling column with its own rounding and shadow,
        and growing it in place would have fought all three. */
+    /* ── WHY THERE IS NO BLUR ON THIS LAYER ANY MORE ──
+       Reported as: pinch to zoom a photograph on a phone and the page reloads;
+       do it again and Safari gives up with "a problem occurred".
+       That is iOS killing the tab for memory, and this rule is what cost it.
+       backdrop-filter on a position:fixed element covering the whole viewport
+       means the browser keeps a live, blurred copy of everything underneath.
+       Pinching does not scroll a fixed layer — it rescales it — so every step
+       of the gesture re-rasterises that copy at the new scale, and underneath
+       THIS one sat .lb-scrim doing exactly the same thing with its own blur.
+       Two full-screen blurs being re-blurred sixty times a second, over a
+       photograph that is already several thousand pixels wide, is how a phone
+       runs out of memory mid-gesture.
+       The blur was also invisible: nothing shows through 94% black but the
+       vaguest ghost, and it is now 98.5%, which is the same picture for free.
+       The scrim's blur goes with it while this is up — see .lb-scrim.under. */
     .lb-full{
       position:fixed;inset:0;z-index:500;display:none;
       align-items:center;justify-content:center;
-      background:rgba(4,3,4,.94);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);
+      background:rgba(4,3,4,.985);
+      overscroll-behavior:contain;
+      /* AND THE PAGE DOES NOT GET THE GESTURE AT ALL.
+         The viewer does its own pinch, pan and double-tap below, so handing
+         the same two fingers to the browser's page zoom as well would fight
+         it — and page zoom on a fixed layer is the expensive half. Taking it
+         here does not take it from the gallery behind: that page is still
+         pinch-zoomable everywhere else, deliberately. */
+      touch-action:none;
     }
     .lb-full.open{display:flex;}
-    .lb-full img{
-      max-width:90vw;max-height:90vh;width:auto;height:auto;display:block;
-      border-radius:10px;box-shadow:0 50px 120px -40px rgba(0,0,0,.95);
-      -webkit-user-drag:none;user-select:none;-webkit-touch-callout:none;
+    /* The picture rides in a wrapper. The wrapper owns the way in and the way
+       out; the image owns zoom, pan and rotation. They are both transforms,
+       and one element cannot carry two — the grow used to animate `transform`
+       on the image itself, so the first frame of a pinch would have thrown
+       away the entry animation, or the entry animation the pinch. */
+    .lb-full-pan{
+      display:flex;align-items:center;justify-content:center;
+      width:100%;height:100%;
+      /* IT COVERS THE WHOLE SCREEN, SO IT MUST NOT CATCH ANYTHING.
+         "Tap beside the picture to leave" is decided by what the press landed
+         on, and a wrapper stretched edge to edge answers to every press —
+         which made every tap a tap on the photograph and left no way out but
+         the × . The image inside takes its own presses back. */
+      pointer-events:none;
     }
+    .lb-full-pan img{pointer-events:auto;}
+    .lb-full img{
+      /* Overwritten in px by fit() the moment the bytes are in — these are
+         only what applies for the frame before that. NOT the final word on
+         the size, and deliberately not vh: on iOS vh is the LARGE viewport,
+         the height the page would have with the browser chrome retracted, so
+         a picture sized in vh runs behind the address bar while it is
+         showing. fit() uses innerHeight, which is what is actually visible. */
+      max-width:100vw;max-height:100vh;width:auto;height:auto;display:block;
+      box-shadow:0 50px 120px -40px rgba(0,0,0,.95);
+      -webkit-user-drag:none;user-select:none;-webkit-touch-callout:none;
+      transform-origin:center center;
+      /* No transition while a finger is down — see .lb-full img.settling. */
+      will-change:transform;
+    }
+    /* A double tap animates; a pinch must not, or the picture lags a fifth of
+       a second behind the fingers moving it. */
+    .lb-full img.settling{transition:transform .26s cubic-bezier(.2,.8,.25,1);}
     /* The grow. Starts from where the thumbnail was — the scrim fades while the
        picture scales up out of it, so it reads as the same photograph getting
        bigger rather than a second one appearing. */
     .lb-full.open{animation:gFade .22s ease both;}
-    .lb-full.open img{animation:lbFullIn .34s cubic-bezier(.2,.9,.25,1) both;}
+    .lb-full.open .lb-full-pan{animation:lbFullIn .34s cubic-bezier(.2,.9,.25,1) both;}
     @keyframes lbFullIn{from{opacity:0;transform:scale(.86);}to{opacity:1;transform:none;}}
     /* THE WAY OUT IS ITS OWN ANIMATION, NOT THE WAY IN PLAYED BACKWARDS.
        It used to be `gFade … reverse` — the same animation-name that was
@@ -994,7 +1216,7 @@
        so leaving is quick; pointer-events:none, so nothing is swallowed even
        if the timing ever drifts again. */
     .lb-full.closing{pointer-events:none;animation:lbFullOut .12s ease both;}
-    .lb-full.closing img{animation:lbFullImgOut .12s cubic-bezier(.4,0,1,1) both;}
+    .lb-full.closing .lb-full-pan{animation:lbFullImgOut .12s cubic-bezier(.4,0,1,1) both;}
     @keyframes lbFullOut{from{opacity:1;}to{opacity:0;}}
     @keyframes lbFullImgOut{from{opacity:1;transform:none;}to{opacity:0;transform:scale(.94);}}
     .lb-full-close{
@@ -1008,11 +1230,6 @@
     }
     .lb-full-close:hover{border-color:var(--g-accent1);background:color-mix(in oklch, var(--g-accent1) 22%, rgba(0,0,0,.6));}
     .lb-full-close:active{transform:scale(.92);}
-    .lb-full-hint{
-      position:fixed;left:0;right:0;bottom:clamp(14px,3vw,30px);text-align:center;
-      font-family:'Share Tech Mono',monospace;font-size:11px;letter-spacing:.16em;
-      text-transform:uppercase;color:rgba(243,236,228,.38);pointer-events:none;
-    }
     @media (prefers-reduced-motion: reduce){
       .lb-full.open, .lb-full.open img, .lb-full.closing, .lb-full.closing img{animation:none;}
       .lb-expand{transition:none;}
@@ -1035,7 +1252,12 @@
     .lb-close{flex:none;width:44px;height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.1);
       color:var(--g-text);font-size:20px;line-height:1;transition:border-color .25s,background .25s;}
     .lb-close:hover{border-color:var(--g-accent1);background:color-mix(in oklch, var(--g-accent1) 18%, transparent);}
-    .lb-title{margin:0;font-family:var(--g-img-font, 'Noto Serif JP',serif);font-weight:600;font-size:28px;line-height:1.2;text-wrap:balance;}
+    /* Same trap as the tile caption and the gallery's own heading: a title
+       painted as a gradient clipped to the letters gets its background from
+       the padding box, so a descender hanging past it is not drawn at all.
+       The negative margin keeps the spacing underneath unchanged. */
+    .lb-title{margin:0 0 -.14em;font-family:var(--g-img-font, 'Noto Serif JP',serif);font-weight:600;
+      font-size:28px;line-height:1.25;text-wrap:balance;padding-bottom:.14em;}
     .lb-date{font-family:'Share Tech Mono',monospace;font-size:12px;color:var(--g-muted);letter-spacing:.06em;}
     .lb-rule{height:1px;background:linear-gradient(90deg, var(--acc-date-1), var(--acc-date-2) 50%, transparent);}
     .lb-desc{margin:0;font-size:15px;line-height:1.7;color:rgba(243,236,228,.82);text-wrap:pretty;white-space:pre-wrap;}
@@ -1200,6 +1422,29 @@
       </div>
       <span class="g-player-time right" id="galPlayerDur">00:00</span>
     </div>
+
+    <!-- VOLUME, ON A ROW OF ITS OWN UNDER THE PLAYHEAD — the same shape the
+         main site's player uses. It spent a version squeezed onto the end of
+         the row above, which on a phone made it a 40px rail next to a 24px
+         button: a target you miss. Full width is a target you cannot miss. -->
+    <div class="g-player-vol" id="galPlayerVol">
+      <button class="g-player-btn g-player-mute" id="galPlayerMute" type="button" aria-label="Mute">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 9.5h3L11 6v12L7 14.5H4z"/>
+          <path id="galPlayerVolIcon" d="M14.6 9.3a4 4 0 0 1 0 5.4M17.5 6.7a8 8 0 0 1 0 10.6"/>
+        </svg>
+      </button>
+      <div class="g-player-volbar" id="galPlayerVolBar" role="slider" tabindex="0"
+           aria-label="Volume" aria-valuemin="0" aria-valuemax="100" aria-valuenow="60">
+        <div class="g-player-voltrack"></div>
+        <div class="g-player-volfill" id="galPlayerVolFill"></div>
+        <div class="g-player-volthumb" id="galPlayerVolThumb"></div>
+      </div>
+      <span class="g-player-volpct" id="galPlayerVolPct">60%</span>
+      <!-- Only on a handset that will not be told what volume to use. See the
+           detection in the script. -->
+      <span class="g-player-volnote">use the buttons on your phone</span>
+    </div>
   </div>
 
   <div class="g-herofoot">
@@ -1285,9 +1530,8 @@
 <!-- FULL SCREEN — a layer of its own above the expanded view, so the photo can
      grow without fighting the frame's rounding, shadow and scrolling column. -->
 <div class="lb-full" id="lbFull" aria-hidden="true" role="dialog" aria-modal="true" aria-label="Photograph, full screen">
-  <img id="lbFullImg" alt="" draggable="false"/>
+  <div class="lb-full-pan" id="lbFullPan"><img id="lbFullImg" alt="" draggable="false"/></div>
   <button class="lb-full-close" id="lbFullClose" type="button" aria-label="Leave full screen">×</button>
-  <span class="lb-full-hint">esc or click to close</span>
 </div>
 
 <!-- LOADER -->
@@ -1525,6 +1769,8 @@ const SITE_HOST = location.hostname.replace(/^www\./, '');
     // Blank means "follow the title accent", which is not the same as any
     // particular colour — so it is restored to the variable, not to a literal.
     set('--g-tile-glow', (typeof cfg.tileGlow === 'string' && cfg.tileGlow) ? cfg.tileGlow : 'var(--g-accent1)');
+    // The loading screen's one colour, on the same terms.
+    set('--g-loader', (typeof cfg.loaderColor === 'string' && cfg.loaderColor) ? cfg.loaderColor : 'var(--g-accent1)');
     // The sound player's own pair, on the same terms: blank is restored to the
     // variable it follows, not to the colour that variable happens to hold.
     const mus = cfg.music || {};
@@ -1603,8 +1849,27 @@ const SITE_HOST = location.hostname.replace(/^www\./, '');
     // pair would do anyway.
 
     set('--g-tile-min', cfg.density === 'compact' ? '210px' : '290px');
-    set('--g-glass', cfg.tileGlass === false ? '1' : '.55');
-    el.setAttribute('data-gglass', cfg.tileGlass === false ? 'off' : 'on');
+    // ── THE PANEL UNDER EACH PHOTO, AND WHY IT LOOKED DIFFERENT EVERYWHERE ──
+    // The pane is a translucent fill PLUS a 10px backdrop blur, and those two
+    // are halves of one look: the fill decides how much of the page shows
+    // through and the blur decides whether what shows through reads as frosted
+    // glass or as a window. Only the fill is supported everywhere. Where the
+    // blur is missing — an engine without backdrop-filter, a browser with it
+    // switched off, and this page's own lite mode when the frame rate drops —
+    // the same alpha reads markedly more see-through, which is exactly the
+    // "different transparency in different browsers" that was reported.
+    //
+    // So TWO numbers are published. --g-glass is the fill as set. --g-glass-flat
+    // is the fill to use when there is no blur behind it: topped up by 28
+    // points, which is about what the blur was contributing, and clamped so
+    // that a pane asked to be solid stays solid. The @supports rule beside
+    // .g-tile picks between them, so the choice is made by the browser about
+    // itself rather than guessed at here.
+    const glassOn = cfg.tileGlass !== false;
+    const glassPct = (typeof cfg.tileOpacity === 'number') ? Math.max(0, Math.min(100, cfg.tileOpacity)) : 55;
+    set('--g-glass', glassOn ? (glassPct / 100).toFixed(3) : '1');
+    set('--g-glass-flat', glassOn ? Math.min(1, glassPct / 100 + 0.28).toFixed(3) : '1');
+    el.setAttribute('data-gglass', glassOn ? 'on' : 'off');
 
     // ── the video background ──
     // Mobile gets its own file when one is set, because a desktop-sized video
@@ -1829,6 +2094,56 @@ const SITE_HOST = location.hostname.replace(/^www\./, '');
   const sectionsEl = document.getElementById('galSections');
   const stateEl    = document.getElementById('galState');
   const descEl     = document.getElementById('galDesc');
+
+  // ── LINKS IN THE DESCRIPTION ──
+  // One syntax, Markdown's: [the words](https://example.com). Nothing else is
+  // recognised — not bare URLs, not HTML, not any of the other half-dozen
+  // things a Markdown parser would do.
+  //
+  // WHY NOT innerHTML, OR A PARSER. This string is typed in the admin panel,
+  // which means it is typed by whoever holds the admin key — but it is also
+  // the one piece of owner-entered text that would be written into the DOM as
+  // markup, on two separate sites, one of which is not this one. Handing that
+  // to innerHTML makes a stored XSS out of a typo, and pulling in a Markdown
+  // library makes it out of a dependency. So the text is split on the one
+  // pattern, each piece is appended as a TEXT NODE, and the link is an
+  // element built by hand with its href checked. There is no path from this
+  // function to "parse some HTML".
+  const LINK_RE = /\[([^\]\n]{1,120})\]\((https?:\/\/[^\s)]{1,400})\)/g;
+  function setDescription(text, allowLinks) {
+    descEl.textContent = '';
+    const s = String(text || '');
+    if (!allowLinks) { descEl.textContent = s; return; }
+    let last = 0, m;
+    LINK_RE.lastIndex = 0;
+    while ((m = LINK_RE.exec(s)) !== null) {
+      if (m.index > last) descEl.appendChild(document.createTextNode(s.slice(last, m.index)));
+      let href = '';
+      // Parsed rather than pattern-matched: the regex has already refused
+      // anything that does not begin http:// or https://, and this refuses
+      // anything the URL parser itself will not accept.
+      try {
+        const u = new URL(m[2]);
+        if (u.protocol === 'http:' || u.protocol === 'https:') href = u.href;
+      } catch (e) {}
+      if (href) {
+        const a = document.createElement('a');
+        a.href = href;
+        a.textContent = m[1];
+        a.className = 'g-desc-link';
+        a.target = '_blank';
+        // noopener for the window.opener handle, noreferrer so the
+        // destination is not told which gallery sent them.
+        a.rel = 'noopener noreferrer nofollow';
+        descEl.appendChild(a);
+      } else {
+        // Not a link after all, so it stays exactly as it was typed.
+        descEl.appendChild(document.createTextNode(m[0]));
+      }
+      last = m.index + m[0].length;
+    }
+    if (last < s.length) descEl.appendChild(document.createTextNode(s.slice(last)));
+  }
   const titleEl    = document.getElementById('galTitle');
   const countEl    = document.getElementById('galCount');
 
@@ -1939,6 +2254,7 @@ const SITE_HOST = location.hostname.replace(/^www\./, '');
     const cap = document.createElement('div'); cap.className = 'g-cap';
     if (entry.img.title) {
       const t = document.createElement('div'); t.className = 'g-cap-title'; t.textContent = entry.img.title;
+      applyTitleStyle(t, entry.img.titleC1, entry.img.titleC2, entry.img.titleAngle);
       cap.appendChild(t);
     }
     const meta = document.createElement('div'); meta.className = 'g-cap-meta';
@@ -1997,28 +2313,79 @@ const SITE_HOST = location.hostname.replace(/^www\./, '');
   // published to look them up. One colour is a solid; several are the
   // iridescent sweep, palindromed so it can scroll without a seam.
   //
-  // No style is not a failure — plenty of people have none. The element then
-  // keeps the gradient the stylesheet gives it, which is the gallery's own
-  // comment accent and what these lines wore before any of this existed.
+  // No style is not a failure — plenty of people have none, and most people
+  // are not in the Lanyard server at all. The element then keeps the plain
+  // --g-text the stylesheet gives it, which is the page's own readable text
+  // colour. THIS FUNCTION OWNS THE WHOLE GRADIENT, clip and all: the
+  // stylesheet no longer sets background-clip:text, so an element that never
+  // reaches the branch below cannot end up transparent with nothing behind
+  // it. That was the shape of the bug where a credit came out black.
   function applyNameStyle(el, style){
     if (!el) return;
     const cols = (style && Array.isArray(style.colors)) ? style.colors.filter(
       (c) => typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c)) : [];
     if (!cols.length) return;
     if (cols.length === 1) {
-      el.style.setProperty('background-image', 'none');
-      el.style.setProperty('-webkit-text-fill-color', cols[0]);
+      // Discord's "Solid". No clip and no gradient — just the colour.
       el.style.setProperty('color', cols[0]);
+      el.style.setProperty('-webkit-text-fill-color', cols[0]);
     } else {
+      // Palindrome the colours so the sweep can scroll without a seam, and
+      // oversize the background so there is something to scroll.
       const ring = cols.concat(cols.slice(0, -1).reverse());
       el.style.setProperty('background-image', 'linear-gradient(90deg,' + ring.join(',') + ')');
       el.style.setProperty('background-size', '200% auto');
+      el.style.setProperty('-webkit-background-clip', 'text');
+      el.style.setProperty('background-clip', 'text');
+      el.style.setProperty('-webkit-text-fill-color', 'transparent');
+      el.style.setProperty('color', 'transparent');
       el.style.setProperty('animation', 'gNameShimmer 6s linear infinite');
     }
-    // 4 is Neon. Anything else just wears its colours.
-    if (style.effect === 4) {
-      el.style.setProperty('text-shadow', '0 0 8px ' + cols[0] + ', 0 0 16px ' + cols[cols.length - 1]);
+    // THERE IS NO EFFECT BRANCH ANY MORE. Discord's Neon, Toon, Pop and Gummy
+    // are name EFFECTS, not name styles, and the colours that arrive with one
+    // belong to the effect rather than to the name — a Toon name reports
+    // something close to black, which is what painted a credit black on a
+    // black page. The server drops them before they are published (see
+    // normalizeStyle in lib/discord-name-style.js), so only Solid, Gradient
+    // and Prism ever reach here and everything else is plain text.
+  }
+
+  // ── A PHOTOGRAPH'S OWN TITLE COLOURS ──
+  // Set per image in the Gallery Editor. Two colours is a gradient across the
+  // letters, one is a flat colour, none is the page's own text colour — which
+  // is what every title was before this existed, so nothing has to be set for
+  // a gallery to look the way it already did.
+  //
+  // THE PROPERTIES ARE ALWAYS CLEARED FIRST, even when there is nothing to
+  // put back. The lightbox has one <h3> and many photographs, and the same
+  // mistake on the credit beside it made one person's name wear the previous
+  // person's colours. Here it would be worse: clipped-to-text with nothing
+  // behind it is invisible, not merely wrong.
+  const TITLE_PROPS = ['background-image', 'background-size', '-webkit-background-clip',
+    'background-clip', '-webkit-text-fill-color', 'color'];
+  function applyTitleStyle(el, c1, c2, angle){
+    if (!el) return;
+    TITLE_PROPS.forEach((p) => el.style.removeProperty(p));
+    const ok = (c) => typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c);
+    const a = ok(c1) ? c1 : '', b = ok(c2) ? c2 : '';
+    if (!a && !b) return;
+    if (!a || !b) {
+      const one = a || b;
+      el.style.setProperty('color', one);
+      el.style.setProperty('-webkit-text-fill-color', one);
+      return;
     }
+    // The angle is CSS's own: 90deg runs left to right, 180deg top to
+    // bottom. Anything missing or out of range is 90, which is what every
+    // title had before this was adjustable.
+    const deg = (typeof angle === 'number' && isFinite(angle) && angle >= 0 && angle <= 360)
+      ? Math.round(angle) : 90;
+    el.style.setProperty('background-image', 'linear-gradient(' + deg + 'deg,' + a + ',' + b + ')');
+    el.style.setProperty('background-size', '100% auto');
+    el.style.setProperty('-webkit-background-clip', 'text');
+    el.style.setProperty('background-clip', 'text');
+    el.style.setProperty('-webkit-text-fill-color', 'transparent');
+    el.style.setProperty('color', 'transparent');
   }
 
   function refreshTileCounts(entry){
@@ -2217,6 +2584,13 @@ const SITE_HOST = location.hostname.replace(/^www\./, '');
     const ring   = document.getElementById('galPlayerRing');
     const backB  = document.getElementById('galPlayerBack');
     const fwdB   = document.getElementById('galPlayerFwd');
+    const volWrap  = document.getElementById('galPlayerVol');
+    const muteB    = document.getElementById('galPlayerMute');
+    const volBar   = document.getElementById('galPlayerVolBar');
+    const volFill  = document.getElementById('galPlayerVolFill');
+    const volThumb = document.getElementById('galPlayerVolThumb');
+    const volIcon  = document.getElementById('galPlayerVolIcon');
+    const volPct   = document.getElementById('galPlayerVolPct');
     if (!root) return;
 
     // A triangle looks centred when its CENTRE OF MASS is centred, not when
@@ -2273,19 +2647,212 @@ const SITE_HOST = location.hostname.replace(/^www\./, '');
     audio.setAttribute('aria-hidden', 'true');
     root.appendChild(audio);
 
-    let coverOn = true;        // the shared switch; a track may still have none
-    let fallbackCover = '';
+    // EVERY TRACK CARRIES ITS OWN ARTWORK. There used to be a shared on/off
+    // switch and a shared default image underneath it; both are gone. Four
+    // songs wanting four covers is the ordinary case, and the switch only
+    // ever answered "do you want the one picture on all of them", which is
+    // not a thing anybody wanted.
 
+    // Used by paint() for the NN / NN counter. It lives here, above both
+    // paintCover and paint, because it is the only thing in this file that
+    // two of them share.
     const pad2 = (v) => (v < 10 ? '0' + v : String(v));
+    // ── THE COVER THAT KEPT DISAPPEARING ──
+    // Reported as: play through one song and the artwork is gone; on a phone
+    // it never comes back at all for one particular track.
+    //
+    // There were three separate faults stacked on top of each other, and
+    // every one of them ended the same way — a hidden frame that nothing
+    // un-hid.
+    //
+    //  1. `cover.onerror = () => { art.hidden = true }` was permanent and
+    //     unconditional. One image that failed to load — a slow phone, a
+    //     dropped connection, a URL that 404s — hid the frame, and nothing
+    //     ever set it back except the next paint().
+    //  2. paint() only assigned `src` when it DIFFERED. Four tracks sharing
+    //     one picture therefore never reloaded it, so once that one image was
+    //     in a broken state it stayed broken for the rest of the session: the
+    //     element is complete, has no pixels, and fires no further events.
+    //  3. A late error could arrive AFTER the next track had already been
+    //     painted, and hid the new track's artwork on account of the old
+    //     one's failure. That is the "play through a song and it vanishes"
+    //     shape exactly.
+    //
+    // So: the handlers are keyed to the src they were armed for, a load that
+    // succeeds is what reveals the frame, and an image that is already known
+    // broken is re-fetched rather than assumed good.
+    //
+    // ── AND THEN ONE SONG KEPT FAILING ANYWAY ──
+    // The one with a Japanese name, every time, in every browser, while the
+    // other three were fine. That is not a flaky network and it is not this
+    // code: it is the FILENAME.
+    //
+    // A name made of non-ASCII characters has more than one legal spelling in
+    // bytes, because a mark can be part of its letter or a codepoint of its
+    // own:
+    //
+    //   ガ  composed   (NFC, one codepoint)  → %E3%82%AC
+    //   ガ  decomposed (NFD, カ + ゛)        → %E3%82%AB%E3%82%99
+    //
+    // Both are the same character on screen and NEITHER is wrong, but they are
+    // different bytes, and an object store looks its keys up by bytes. macOS
+    // and iOS write filenames decomposed; a URL typed or pasted anywhere else
+    // comes out composed. So artwork uploaded from a Mac sits at the
+    // decomposed key while the pasted URL asks for the composed one — a 404
+    // that cannot happen to an ASCII name, since ASCII has only one spelling.
+    // Hence exactly one song, and hence no amount of retrying the same string.
+    //
+    // The answer is to ask for the OTHER SPELLING when the first one fails.
+    // That is general — it is a property of non-ASCII URLs, not of this song —
+    // and it costs nothing for the ASCII covers, which have no other spelling
+    // to try and so produce a one-rung ladder.
+    const coverForms = (src) => {
+      const out = [src];
+      try {
+        const url = new URL(src, location.href);
+        // Round-tripping through decodeURIComponent is safe for punctuation —
+        // the URL path setter re-encodes only what has to be encoded, so a key
+        // with a comma or a colon in it comes back unchanged. A lone % is not
+        // decodable and throws, which is what the catch is for.
+        const dec = decodeURIComponent(url.pathname);
+        ['NFC', 'NFD'].forEach((form) => {
+          const alt = dec.normalize(form);
+          if (alt === dec) return;
+          const u2 = new URL(url.href);
+          u2.pathname = alt;
+          if (out.indexOf(u2.href) === -1) out.push(u2.href);
+        });
+      } catch (e) { /* nothing re-spellable here; the original is the only try */ }
+      return out;
+    };
+
+    let coverWant = '';     // the URL this track asked for, verbatim
+    let forms = [];         // its spellings, the configured one first
+    let formAt = 0;
+    let retried = false;    // the one late second pass has been used
+    let retryT = 0;
+
+    const showCoverForm = () => {
+      const want = forms[formAt] || '';
+      if (!want) return;
+      // Re-assigning the same string does not refetch, and the string we are
+      // re-trying is by definition one the element may already be holding —
+      // so it is cleared first. (This is fault 2 above, still true.)
+      if (cover.getAttribute('src') === want) cover.removeAttribute('src');
+      cover.src = want;
+    };
+
+    const paintCover = (src) => {
+      const next = src || '';
+      clearTimeout(retryT);
+      // Already on screen and already right: leave it completely alone, so a
+      // track change between two good covers does not blink.
+      if (next && next === coverWant && cover.complete && cover.naturalWidth > 0) {
+        art.hidden = false; art.removeAttribute('data-nocover');
+        return;
+      }
+      coverWant = next;
+      forms = next ? coverForms(next) : [];
+      formAt = 0;
+      retried = false;
+      if (!next) {
+        // No artwork was ASKED for. That is the one case with no frame: see
+        // the error handler for why a cover that was asked for keeps its.
+        art.hidden = true; art.removeAttribute('data-nocover');
+        cover.removeAttribute('src');
+        return;
+      }
+      art.hidden = false;
+      art.removeAttribute('data-nocover');
+      showCoverForm();
+    };
+
+    // A picture that has arrived is a picture worth showing.
+    cover.addEventListener('load', () => {
+      if (!coverWant) return;
+      art.hidden = false;
+      art.removeAttribute('data-nocover');
+    });
+    cover.addEventListener('error', () => {
+      // A late failure from a track that has already been left behind is not
+      // this track's problem — fault 3 above.
+      if (!coverWant || forms.indexOf(cover.getAttribute('src')) === -1) return;
+      // The next spelling of the same name.
+      if (formAt + 1 < forms.length) { formAt++; showCoverForm(); return; }
+      // Every spelling has been tried. One more walk of the whole ladder, once,
+      // a moment later: an image request dropped on a phone's connection is
+      // not a wrong URL, and this is what "it never comes back on mobile"
+      // deserves before the frame gives up.
+      if (!retried) {
+        retried = true;
+        retryT = setTimeout(() => { formAt = 0; showCoverForm(); }, 1600);
+        return;
+      }
+      // It is not coming. THE FRAME STAYS WHERE IT IS: a row that changes
+      // shape when a picture 404s is precisely the "the artwork disappeared"
+      // complaint, and a blank slot where artwork should be is also how the
+      // gallery's owner finds out which link is wrong.
+      art.setAttribute('data-nocover', '');
+    });
+
+    // ── THE TITLE FITS ON ONE LINE, WHATEVER IT SAYS ──
+    // "Dance With Chainsaw" did not fit, and the answer is not a second line:
+    // a row that is one line tall for one song and two for the next changes
+    // the player's height as it plays. So the NAME stays whole and the TYPE
+    // gives way.
+    //
+    // Measured rather than guessed at a breakpoint, because what has to fit is
+    // the middle column's actual width — which depends on the artwork being
+    // there, on whether there is an artist's name under it, and on the
+    // transport, all of which vary.
+    //
+    // Two measurements, not a loop that steps the size down: letter-spacing is
+    // in em, so the whole line scales with the font size and the ratio of what
+    // there is to what is needed IS the scale. The second measurement catches
+    // the half-pixel that rounding and hinting leave over. A stepping loop
+    // reflowed this element a dozen times per track change, and this player
+    // has already been asked to stop being expensive.
+    const TITLE_MIN = 8;
+    let fitFor = null;      // the name the current size was worked out for
+    const fitTitle = () => {
+      if (!titleN) return;
+      // Back to whatever the stylesheet says at this width — 17px, or 14px on
+      // a phone — so a title that now fits is not left shrunken by the last
+      // one that did not.
+      titleN.style.fontSize = '';
+      const room = titleN.clientWidth;
+      // The player is hidden, or not laid out yet — behind the loading screen,
+      // say. There is nothing to measure against, and saying so is what stops
+      // paint() from recording a fit that never happened.
+      if (room <= 0) return false;
+      const need = titleN.scrollWidth;
+      if (need <= room) return true;
+      const base = parseFloat(getComputedStyle(titleN).fontSize) || 17;
+      let size = Math.max(TITLE_MIN, Math.floor(base * (room / need) * 100) / 100);
+      titleN.style.fontSize = size + 'px';
+      if (titleN.scrollWidth > room && size > TITLE_MIN) {
+        titleN.style.fontSize = Math.max(TITLE_MIN, size - 0.5) + 'px';
+      }
+      return true;
+    };
+    // The room changes with the window, and with a phone turning over. Both
+    // land here, coalesced into one frame so a drag of the window edge does
+    // not run the measurement on every pixel.
+    let fitT = 0;
+    const refitTitle = () => {
+      cancelAnimationFrame(fitT);
+      fitT = requestAnimationFrame(() => { if (fitTitle()) fitFor = titleN.textContent; });
+    };
+    window.addEventListener('resize', refitTitle);
+    window.addEventListener('orientationchange', () => { setTimeout(fitTitle, 0); setTimeout(fitTitle, 220); });
+    // The song title can be set to a hosted font, which arrives after the
+    // first paint and is a different width. Without this the fit is correct
+    // for the fallback face and wrong for the one on screen.
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(refitTitle).catch(() => {});
 
     const paint = () => {
       const t = tracks[at] || {};
-      // Artwork follows the track, falling back to the player's shared one.
-      // The WRAPPER is hidden, not the <img>: the frame carries the border and
-      // the shadow, and hiding only the image would leave an empty square.
-      const src = coverOn ? (t.cover || fallbackCover) : '';
-      if (src) { if (cover.getAttribute('src') !== src) cover.src = src; art.hidden = false; }
-      else { art.hidden = true; }
+      paintCover(t.cover || '');
       titleN.textContent = t.title || 'Untitled';
       artist.textContent = t.artist || '';
       // The whole byline goes, not just the name: the dash in front of it is
@@ -2306,6 +2873,10 @@ const SITE_HOST = location.hostname.replace(/^www\./, '');
       // nothing has been paused yet, and the player should read as waiting.
       stateN.textContent = !audio.paused ? 'now playing'
         : (audio.src && audio.currentTime > 0) ? 'paused' : 'ready';
+      // Only when the NAME has changed. paint() also runs on every play and
+      // pause, and re-measuring a title that has not moved is two layout reads
+      // for nothing.
+      if (fitFor !== titleN.textContent && fitTitle()) fitFor = titleN.textContent;
     };
 
     const load = (i, andPlay) => {
@@ -2365,8 +2936,22 @@ const SITE_HOST = location.hostname.replace(/^www\./, '');
     let autoArmed = false;    // the one attempt has been made
     let userActed = false;    // the visitor has used the transport
     const GESTURES = ['pointerdown', 'keydown', 'touchstart'];
-    const onGesture = () => {
-      GESTURES.forEach((e) => window.removeEventListener(e, onGesture, true));
+    // THE RESCUE GESTURE STANDS ASIDE FOR THE PLAYER'S OWN CONTROLS.
+    // pointerdown runs BEFORE click. A press on the play button used to land
+    // here first and start the track, leaving the button's own handler —
+    // which decides from audio.paused — looking at a player that was already
+    // running, so it paused it again. The visitor pressed play, got silence,
+    // and had to press a second time. On a phone, where the autoplay attempt
+    // is always refused, that was every first press.
+    //
+    // Anything inside the player is the player's business and does the right
+    // thing unaided. The listeners are NOT removed in that case: they stay
+    // armed for a gesture that really is incidental, which is why `once` is
+    // gone from the registration below.
+    const onGesture = (e) => {
+      const t = e && e.target;
+      if (t && t.closest && t.closest('.g-player')) return;
+      GESTURES.forEach((ev) => window.removeEventListener(ev, onGesture, true));
       if (userActed || !tracks.length || !audio.paused) return;
       if (!audio.src) load(at, true); else start();
     };
@@ -2381,8 +2966,11 @@ const SITE_HOST = location.hostname.replace(/^www\./, '');
         if (p && p.catch) {
           p.catch(() => {
             if (userActed) return;
+            // No `once`: a press on the player itself must not burn the one
+            // shot without using it — onGesture removes these three itself
+            // the moment it actually fires.
             GESTURES.forEach((e) =>
-              window.addEventListener(e, onGesture, { capture: true, once: true, passive: true }));
+              window.addEventListener(e, onGesture, { capture: true, passive: true }));
           });
         }
       };
@@ -2502,6 +3090,119 @@ const SITE_HOST = location.hostname.replace(/^www\./, '');
       progress(audio.currentTime / audio.duration);
     });
 
+    // ── VOLUME ──
+    // It belongs here, on the player, and not in the gallery editor. A visitor
+    // turning the music down is not the gallery's owner changing the gallery,
+    // and the panel's slider could only ever set a number everyone arrives on.
+    // The configured number is still that: where it STARTS. From the first
+    // time this rail is touched, the visitor's own level wins and is
+    // remembered — per browser, which is the only place a per-visitor choice
+    // can live.
+    const VOL_KEY = 'arpGalVol';
+    const MUTE_KEY = 'arpGalMuted';
+    // The speaker body is a static path in the markup. These are the arcs
+    // beside it, and the cross that replaces them.
+    const VOL_HIGH = 'M14.6 9.3a4 4 0 0 1 0 5.4M17.5 6.7a8 8 0 0 1 0 10.6';
+    const VOL_LOW  = 'M14.6 9.3a4 4 0 0 1 0 5.4';
+    const VOL_OFF  = 'M15 9.5l5 5M20 9.5l-5 5';
+
+    // CAN this browser be told? iOS hands media volume to the hardware
+    // buttons and ignores the property — it reports 1 back whatever it is set
+    // to — so a rail there would move and change nothing, which is worse than
+    // no rail. Found out by trying it, not by reading the user agent: the
+    // thing that matters is whether the assignment takes, and that is exactly
+    // what this measures. `muted` IS honoured there, so the button stays.
+    let canSetVolume = true;
+    try {
+      audio.volume = 0.5;
+      canSetVolume = Math.abs(audio.volume - 0.5) < 0.01;
+      audio.volume = 1;
+    } catch (e) { canSetVolume = false; }
+    if (!canSetVolume && volWrap) volWrap.setAttribute('data-noslider', '');
+
+    let vol = 0.6;
+    let muted = false;
+    let volIsVisitors = false;    // they have set it themselves at least once
+    try {
+      const saved = localStorage.getItem(VOL_KEY);
+      if (saved !== null && saved !== '' && isFinite(+saved)) {
+        vol = Math.max(0, Math.min(100, +saved)) / 100;
+        volIsVisitors = true;
+      }
+      muted = localStorage.getItem(MUTE_KEY) === '1';
+    } catch (e) { /* private mode, blocked storage: the default stands */ }
+
+    const applyVolume = () => {
+      const off = muted || vol <= 0;
+      if (canSetVolume) { try { audio.volume = vol; } catch (e) {} }
+      try { audio.muted = off; } catch (e) {}
+      const pct = (off ? 0 : vol) * 100;
+      if (volFill) volFill.style.width = pct.toFixed(1) + '%';
+      if (volThumb) volThumb.style.left = pct.toFixed(1) + '%';
+      if (volBar) volBar.setAttribute('aria-valuenow', String(Math.round(pct)));
+      // The figure on the right of the row, as on the main site. It reads the
+      // SAME number the fill is drawn from, so the two cannot disagree.
+      if (volPct) volPct.textContent = Math.round(pct) + '%';
+      if (volIcon) volIcon.setAttribute('d', off ? VOL_OFF : (vol < 0.5 ? VOL_LOW : VOL_HIGH));
+      if (volWrap) {
+        if (off) volWrap.setAttribute('data-muted', '');
+        else volWrap.removeAttribute('data-muted');
+      }
+      if (muteB) muteB.setAttribute('aria-label', off ? 'Unmute' : 'Mute');
+    };
+    const rememberVolume = () => {
+      volIsVisitors = true;
+      try {
+        localStorage.setItem(VOL_KEY, String(Math.round(vol * 100)));
+        localStorage.setItem(MUTE_KEY, muted ? '1' : '0');
+      } catch (e) {}
+    };
+
+    let volDrag = false;
+    const volAt = (clientX) => {
+      const r = volBar.getBoundingClientRect();
+      vol = r.width ? Math.max(0, Math.min(1, (clientX - r.left) / r.width)) : 0;
+      // Moving the rail is also the way back from mute. Dragging a muted
+      // player's volume up and hearing nothing is the obvious trap here.
+      muted = false;
+      applyVolume(); rememberVolume();
+    };
+    if (volBar) {
+      volBar.addEventListener('pointerdown', (e) => {
+        volDrag = true;
+        try { volBar.setPointerCapture(e.pointerId); } catch (err) {}
+        volAt(e.clientX);
+      });
+      volBar.addEventListener('pointermove', (e) => { if (volDrag) volAt(e.clientX); });
+      const endVol = (e) => {
+        if (!volDrag) return;
+        volDrag = false;
+        try { volBar.releasePointerCapture(e.pointerId); } catch (err) {}
+      };
+      volBar.addEventListener('pointerup', endVol);
+      volBar.addEventListener('pointercancel', endVol);
+      // It is a slider, so it answers the keys a slider answers.
+      volBar.addEventListener('keydown', (e) => {
+        const step = e.shiftKey ? 0.2 : 0.05;
+        if (e.key === 'ArrowRight' || e.key === 'ArrowUp') vol = Math.min(1, vol + step);
+        else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') vol = Math.max(0, vol - step);
+        else if (e.key === 'Home') vol = 0;
+        else if (e.key === 'End') vol = 1;
+        else return;
+        e.preventDefault();
+        muted = false;
+        applyVolume(); rememberVolume();
+      });
+    }
+    if (muteB) muteB.addEventListener('click', () => {
+      // Un-muting something that was dragged all the way down has to land
+      // somewhere audible, or the button looks broken.
+      if (muted || vol <= 0) { muted = false; if (vol <= 0) vol = 0.6; }
+      else muted = true;
+      applyVolume(); rememberVolume();
+    });
+    applyVolume();
+
     // Called once the settings arrive. Idempotent, so a later settings change
     // re-points it rather than stacking a second player.
     window.__applyGalleryMusic = function (m) {
@@ -2524,10 +3225,16 @@ const SITE_HOST = location.hostname.replace(/^www\./, '');
       // nor re-fetch what is already loaded.
       const here = audio.src ? tracks.findIndex((t) => abs(t.url) === audio.src) : -1;
       at = here >= 0 ? here : 0;
-      audio.volume = Math.max(0, Math.min(100, typeof m.volume === 'number' ? m.volume : 60)) / 100;
-      coverOn = m.showCover !== false;
-      fallbackCover = m.coverUrl || '';
-      cover.onerror = () => { art.hidden = true; };
+      // The configured number is the STARTING level, and only that. Once the
+      // visitor has moved the rail themselves their level wins, and a
+      // settings poll must not reach in and undo it.
+      if (!volIsVisitors && typeof m.volume === 'number') {
+        vol = Math.max(0, Math.min(100, m.volume)) / 100;
+      }
+      applyVolume();
+      // No shared switch and no shared default any more — see paintCover. The
+      // handlers it needs are bound once, above, rather than re-assigned on
+      // every settings poll.
       root.hidden = false;
       // Cueing the first track is what fetches its headers, and therefore what
       // puts a real length on the right-hand clock before anyone presses play.
@@ -2542,6 +3249,10 @@ const SITE_HOST = location.hostname.replace(/^www\./, '');
       // There is no "start on arrival" switch guarding this any more. The
       // gate answered the question the switch was asking.
       whenRevealed(armAutoplay);
+      // And the fit, for the same reason: the first paint can happen while the
+      // loading screen is still over the page, where there is no width to
+      // measure. See fitTitle.
+      whenRevealed(() => { fitFor = null; refitTitle(); });
     };
   })();
 
@@ -2722,7 +3433,9 @@ const SITE_HOST = location.hostname.replace(/^www\./, '');
     // nothing here has to be kept in step with the wording.
     loaderTitle.textContent = heading;
     document.title = heading + ' · ' + SITE_HOST;
-    descEl.textContent = (catalogue.config && catalogue.config.description) || catalogue.intro || '';
+    setDescription(
+      (catalogue.config && catalogue.config.description) || catalogue.intro || '',
+      !!(catalogue.config && catalogue.config.descLinks));
 
     const urls = catalogue.images.map((im) => im.url).filter(Boolean);
     setProgress(0);
@@ -2801,6 +3514,7 @@ const SITE_HOST = location.hostname.replace(/^www\./, '');
     lbImg.src = img.url;
     lbGame.textContent = entry.sectionName || '';
     lbTitle.textContent = img.title || 'Untitled';
+    applyTitleStyle(lbTitle, img.titleC1, img.titleC2, img.titleAngle);
     lbDate.textContent = fmtDate(img.date);
 
     // Who took it. Two photographers share this gallery, so a visitor looking
@@ -2864,10 +3578,77 @@ const SITE_HOST = location.hostname.replace(/^www\./, '');
   // scrolling column with its own rounding and shadow, and growing it in place
   // would have fought all three.
   const lbFull      = document.getElementById('lbFull');
+  const lbFullPan   = document.getElementById('lbFullPan');
   const lbFullImg   = document.getElementById('lbFullImg');
   const lbFullClose = document.getElementById('lbFullClose');
   const lbExpand    = document.getElementById('lbExpand');
   let fullTimer = 0;
+
+  // ── THE VIEWER'S OWN ZOOM ──
+  // The browser's page zoom used to do this, and on a phone it killed the tab:
+  // pinching rescales every fixed layer, and two of them were carrying a
+  // full-viewport backdrop blur (see the note on .lb-full in the stylesheet).
+  // Doing it here instead is both cheaper — one transform on one <img>, which
+  // is work the compositor already does — and better: the picture zooms rather
+  // than the page around it, so the close button stays where it was and
+  // nothing can be left stranded off the edge of the screen.
+  const Z_MAX = 6;
+  const Z_TAP = 2.6;
+  let z = 1, tx = 0, ty = 0;
+
+  // ── THERE IS NO ROTATE BUTTON ANY MORE ──
+  // It existed for phones with rotation lock ON, where no web page can ask
+  // for landscape. With rotation lock off — which is the ordinary case, and
+  // the one actually in use — the handset turns the page itself and all this
+  // layer has to do is refit to the new shape. The button, the tilt sensor
+  // and its permission prompt were all solving a problem that the phone had
+  // already solved, and each of them was something else to go wrong.
+
+  // Where the picture is allowed to sit. Past the point where an edge would
+  // come inside the screen there is nothing to see, so it stops there; below
+  // the screen's size it is centred and cannot be dragged at all.
+  const clampPan = () => {
+    const w = (lbFullImg.offsetWidth || 0) * z, h = (lbFullImg.offsetHeight || 0) * z;
+    const mx = Math.max(0, (w - window.innerWidth) / 2);
+    const my = Math.max(0, (h - window.innerHeight) / 2);
+    tx = Math.min(mx, Math.max(-mx, tx));
+    ty = Math.min(my, Math.max(-my, ty));
+  };
+  const apply = () => {
+    clampPan();
+    lbFullImg.style.transform =
+      'translate(' + tx.toFixed(2) + 'px,' + ty.toFixed(2) + 'px) scale(' + z.toFixed(4) + ')';
+  };
+  // Eased when a double tap moved it, instant while fingers are down — a
+  // pinch that animates lags the hand doing it.
+  const settle = (on) => lbFullImg.classList.toggle('settling', !!on);
+
+  // FULL SCREEN MEANS FULL SCREEN. The picture is fitted to the whole
+  // viewport rather than to 94% of it, in px rather than in vw/vh units: on
+  // iOS those two are the LARGE viewport — the size the page would be with
+  // the browser chrome retracted — so a photograph sized in vh is taller than
+  // the screen it is on while the address bar is showing, and the top and
+  // bottom of it are behind the chrome. innerWidth/innerHeight are what is
+  // actually visible, and the resize handler below re-runs this when the bar
+  // slides away or the handset turns.
+  const fit = () => {
+    lbFullImg.style.maxWidth = window.innerWidth + 'px';
+    lbFullImg.style.maxHeight = window.innerHeight + 'px';
+    apply();
+  };
+  const resetZoom = () => { z = 1; tx = 0; ty = 0; };
+
+  // Zoom about a point on the screen, so what is under the fingers — or the
+  // cursor — stays under them.
+  const zoomAt = (next, px, py) => {
+    const n = Math.min(Z_MAX, Math.max(1, next));
+    const cx = window.innerWidth / 2, cy = window.innerHeight / 2;
+    tx = px - cx - (n / z) * (px - cx - tx);
+    ty = py - cy - (n / z) * (py - cy - ty);
+    z = n;
+    if (z === 1) { tx = 0; ty = 0; }
+    apply();
+  };
 
   const openFull = () => {
     if (!lbFull || !lbImg.getAttribute('src')) return;
@@ -2875,8 +3656,13 @@ const SITE_HOST = location.hostname.replace(/^www\./, '');
     lbFull.classList.remove('closing');
     lbFullImg.src = lbImg.src;
     lbFullImg.alt = lbImg.alt || '';
+    resetZoom();
+    settle(false); fit();
     lbFull.classList.add('open');
     lbFull.setAttribute('aria-hidden', 'false');
+    // The layer underneath is now completely covered. Its blur is invisible
+    // and expensive; taking it off is the other half of the crash fix.
+    lbScrim.classList.add('under');
     lbFullClose.focus();
   };
   // `instant` is for the case where the whole expanded view is going too:
@@ -2890,6 +3676,7 @@ const SITE_HOST = location.hostname.replace(/^www\./, '');
   const closeFull = (instant) => {
     if (!lbFull || !lbFull.classList.contains('open')) return;
     clearTimeout(fullTimer);
+    lbScrim.classList.remove('under');
     if (instant || lbReduce.matches) {
       lbFull.classList.remove('open', 'closing');
       lbFull.setAttribute('aria-hidden', 'true');
@@ -2913,9 +3700,127 @@ const SITE_HOST = location.hostname.replace(/^www\./, '');
   // Wrapped, not passed straight in: closeFull's first argument is the
   // "cut it, do not shrink it" flag, and a click event is very truthy.
   if (lbFullClose) lbFullClose.addEventListener('click', () => closeFull());
-  // Anywhere on the backdrop closes it. Unlike the expanded view there is
-  // nothing here to lose — no half-typed comment, just a picture.
-  if (lbFull) lbFull.addEventListener('click', (e) => { if (e.target !== lbFullClose) closeFull(); });
+
+  // ── FINGERS ──
+  // One contract, written once: a press that lands on the PICTURE works the
+  // picture; a press that lands beside it leaves. That is why there is no
+  // waiting here for a possible second tap — the first tap on the backdrop is
+  // unambiguous, so it acts at once, and the double tap lives somewhere a
+  // single tap has nothing else to mean.
+  if (lbFull) {
+    const pts = new Map();
+    let startDist = 0, startZ = 1, startMid = null;
+    let moved = 0, pinched = false, lastTap = 0, lastTapX = 0, lastTapY = 0;
+    const onImage = (t) => t === lbFullImg;
+    const isChrome = (t) => !!(t && t.closest && t.closest('.lb-full-close'));
+    const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+    const two = () => { const [a, b] = [...pts.values()]; return [a, b]; };
+
+    lbFull.addEventListener('pointerdown', (e) => {
+      if (isChrome(e.target)) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      moved = 0;
+      // Whatever eased the last move is finished with. Leave it on and the
+      // first drag after a double tap crawls a quarter-second behind the hand.
+      settle(false);
+      if (pts.size === 2) {
+        const [a, b] = two();
+        startDist = dist(a, b) || 1;
+        startZ = z;
+        startMid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        pinched = true;
+        settle(false);
+      }
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!pts.has(e.pointerId) || !lbFull.classList.contains('open')) return;
+      const prev = pts.get(e.pointerId);
+      moved += Math.hypot(e.clientX - prev.x, e.clientY - prev.y);
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size >= 2) {
+        const [a, b] = two();
+        const d = dist(a, b) || 1;
+        const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        zoomAt(startZ * (d / startDist), mid.x, mid.y);
+        // Two fingers sliding together move the picture as well as scaling it.
+        if (startMid) { tx += mid.x - startMid.x; ty += mid.y - startMid.y; startMid = mid; apply(); }
+      } else if (z > 1) {
+        tx += e.clientX - prev.x; ty += e.clientY - prev.y; apply();
+      }
+    }, { passive: true });
+
+    const release = (e) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.delete(e.pointerId);
+      if (pts.size) { pinched = true; return; }    // one finger of a pinch lifted
+      const wasPinch = pinched; pinched = false;
+      if (wasPinch || moved > 10) return;          // a gesture, not a tap
+
+      // A tap beside the picture leaves. There is nothing here to lose — no
+      // half-typed comment, just a photograph.
+      if (!onImage(e.target)) { closeFull(); return; }
+
+      const now = Date.now();
+      const near = Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY) < 40;
+      // 400, not 300: this is two deliberate taps on a photograph, not a
+      // double-click on a button, and the gap people actually leave between
+      // them on a touch screen runs to about a third of a second. Below that
+      // the second tap lands as a fresh first one and nothing happens, which
+      // reads as the gesture not being supported.
+      if (now - lastTap < 400 && near) {
+        lastTap = 0;
+        settle(true);
+        if (z > 1.02) { resetZoom(); apply(); }
+        else zoomAt(Z_TAP, e.clientX, e.clientY);
+        return;
+      }
+      lastTap = now; lastTapX = e.clientX; lastTapY = e.clientY;
+    };
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
+
+    // Desktop. A wheel over a photograph that fills the screen can only mean
+    // one thing, and a trackpad pinch arrives here as ctrl+wheel.
+    lbFull.addEventListener('wheel', (e) => {
+      if (!lbFull.classList.contains('open')) return;
+      e.preventDefault();
+      settle(false);
+      zoomAt(z * (e.deltaY < 0 ? 1.16 : 1 / 1.16), e.clientX, e.clientY);
+    }, { passive: false });
+    // THERE IS NO dblclick LISTENER, AND THERE MUST NOT BE.
+    // Two quick taps make the browser synthesise click, then dblclick, on top
+    // of the pointer events that already described them. A dblclick handler
+    // that also toggled the zoom therefore ran immediately after the one
+    // above: in at 2.6, straight back out to 1, and the photograph never
+    // appeared to move. Double-click is two pointerups a moment apart, which
+    // is exactly what `release` already measures, so the mouse is served by
+    // the same code the fingers are.
+
+    // The picture is laid out from its natural size, so its box is not known
+    // until the bytes are. Cached from the view behind this one, usually, but
+    // not on a slow connection.
+    lbFullImg.addEventListener('load', () => fit());
+    // THE PHONE TURNS AND THE PICTURE FOLLOWS. This is the whole of the
+    // rotation handling now: the handset turns the page, the page tells us
+    // the viewport changed, and the photograph is re-fitted to the new shape
+    // at full size. A landscape shot on a phone turned sideways therefore
+    // fills the screen, which is what a rotate button was ever for.
+    //
+    // orientationchange as well as resize, and a frame's delay after it: iOS
+    // fires it BEFORE innerWidth and innerHeight have swapped over, so
+    // measuring immediately fits the picture to the shape the screen has just
+    // stopped being.
+    const refit = () => {
+      if (!lbFull.classList.contains('open')) return;
+      resetZoom(); settle(false); fit();
+    };
+    window.addEventListener('resize', refit);
+    window.addEventListener('orientationchange', () => {
+      setTimeout(refit, 0);
+      setTimeout(refit, 220);
+    });
+  }
 
   lbClose.addEventListener('click', closeLightbox);
   lbPrev.addEventListener('click', () => step(-1));
@@ -3022,13 +3927,28 @@ const SITE_HOST = location.hostname.replace(/^www\./, '');
   // save image; F12, read the page — and nothing more. The same block runs on
   // index.html; change one, change both.
   //
-  // The context menu goes page-wide rather than image-only. It used to test
-  // for an IMG inside .g-shot or .lb-frame, which left out the two biggest
-  // targets on the page: the full-screen photograph, which is the largest
-  // image here, and the player's cover art. Fields keep their own menu, or
-  // right-click paste into the comment box would stop working.
+  // ── SOURCE-VIEW DETERRENTS ──
+  // Casual-only, and honestly so: the browser has to receive the bytes to
+  // show them, every one of these shortcuts has a menu item beside it, and
+  // view-source is a URL. This stops the reflex — right-click, save image;
+  // F12, read the page — and nothing more. It is not a security measure and
+  // nothing here should ever be written as though it were.
+  //
+  // EXCEPT ON THE OWNER'S OWN DEVICE. `?owner=1` sets a sticky flag this page
+  // already uses for other owner-only behaviour, and the block is skipped
+  // when it is set. The one person this reliably used to stop was whoever was
+  // trying to profile their own page — which is a real cost, paid every time,
+  // for a deterrent that only ever worked on people who were not going to
+  // look anyway. `?owner=0` turns it back on for this device.
+  const ownsThis = !!window.__arpOwner;
+
   const isField = (el) => el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
-  document.addEventListener('contextmenu', (e) => { if (!isField(e.target)) e.preventDefault(); });
+  document.addEventListener('contextmenu', (e) => {
+    if (ownsThis) return;
+    // Fields keep their own menu, or right-click paste into the comment box
+    // would stop working.
+    if (!isField(e.target)) e.preventDefault();
+  });
   document.addEventListener('dragstart', (e) => {
     if (e.target && e.target.tagName === 'IMG' &&
         e.target.closest('.g-shot, .lb-frame, .lb-full, .g-player-art')) e.preventDefault();
@@ -3038,6 +3958,7 @@ const SITE_HOST = location.hostname.replace(/^www\./, '');
   // so a handler written against e.key misses macOS entirely. e.code is the
   // physical key and does not care about the layout or the modifiers.
   document.addEventListener('keydown', (e) => {
+    if (ownsThis) return;
     const code = e.code || '';
     const ctrl = e.ctrlKey || e.metaKey;
     const inspect = ctrl && (e.shiftKey || e.altKey) && (code === 'KeyI' || code === 'KeyJ' || code === 'KeyC');
@@ -3049,8 +3970,6 @@ const SITE_HOST = location.hostname.replace(/^www\./, '');
   // The drawer's colours come from the main site's theme; everything else on
   // this page comes from the gallery's own settings, which arrive with the
   // catalogue.
-  // get-content is THIS site's, same-origin: it also brings this site's
-  // favicon and whose Discord avatar marks the drawer.
   fetch('/.netlify/functions/get-content')
     .then((r) => (r.ok ? r.json() : null))
     .then((d) => {
@@ -3071,6 +3990,7 @@ const SITE_HOST = location.hostname.replace(/^www\./, '');
       if (typeof d.discordUserId === 'string' && /^\d{15,25}$/.test(d.discordUserId)) syncNavAvatar(d.discordUserId);
     })
     .catch(() => {});
+
   // The drawer's mark is this site owner's Discord avatar, live from Lanyard —
   // the same ?size=256 URL the main page builds and caches.
   function syncNavAvatar(id){
@@ -3087,6 +4007,59 @@ const SITE_HOST = location.hostname.replace(/^www\./, '');
       .catch(() => {});
   }
   load();
+
+  // ── IF THIS MACHINE IS NOT KEEPING UP, STOP ASKING IT TO ──
+  // The main site has had this for a while; the gallery never did, and the
+  // gallery is the heavier of the two: every tile is its own pane of glass,
+  // and a pane of glass is a live blurred copy of whatever is behind it.
+  //
+  // The limit is read off the DISPLAY rather than assumed. A flat "slower
+  // than 30fps" is right on a 60Hz screen and wrong on every faster one — a
+  // 144Hz display has a 7ms budget, so a steady 50fps is two frames dropped
+  // in three and feels bad while sitting well inside a 34ms limit. The
+  // fastest gap seen is the best this screen can do; more than about twice
+  // that is a dropped frame. Clamped so it can only ever be stricter than
+  // the old flat number, never looser.
+  (function initGalleryPerf() {
+    const root = document.documentElement;
+    const lite = () => {
+      if (root.getAttribute('data-gperf') === 'lite') return;
+      root.setAttribute('data-gperf', 'lite');
+      // The falling-particle canvas is the other half of the bill on a weak
+      // GPU, and the CSS above has already hidden it; stop drawing it too.
+      try { if (window.__setGalleryOverlay) window.__setGalleryOverlay('none'); } catch (e) {}
+    };
+    // ?perf=lite forces it, for anyone who would simply rather have it off.
+    try { if (/(^|[?&])perf=lite(&|$)/.test(location.search)) { lite(); return; } } catch (e) {}
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    let best = 0, last = 0, start = 0, frames = 0, slow = 0, windows = 0;
+    const limit = () => (best ? Math.min(34, Math.max(20, best * 2.2)) : 34);
+    const tick = (now) => {
+      if (document.hidden) { last = now; requestAnimationFrame(tick); return; }
+      if (last) {
+        const d = now - last;
+        if (d > 0 && d < 1000) {
+          // 4ms floor: a 240Hz screen and two coalesced callbacks both land
+          // near there, and taking that as the budget would make the limit
+          // meaninglessly strict.
+          if (d >= 4 && (!best || d < best)) best = d;
+          frames++;
+          if (d > limit()) slow++;
+        }
+      }
+      last = now;
+      if (now - start >= 2000) {
+        if (frames && (slow / frames) > 0.6) { lite(); return; }
+        windows++; frames = 0; slow = 0; start = now;
+        if (windows >= 5) return;      // ten seconds is enough to tell
+      }
+      requestAnimationFrame(tick);
+    };
+    // After the arrival animations and the first images have settled —
+    // measuring those would condemn every machine.
+    setTimeout(() => { last = 0; start = performance.now(); requestAnimationFrame(tick); }, 3500);
+  })();
 })();
 </script>
 
